@@ -1,11 +1,145 @@
+Bonsai.OEconnect.Data.ChannelInfo
+Bonsai.OEconnect.Data.ChannelInfo.BitVolts.get -> double
+Bonsai.OEconnect.Data.ChannelInfo.BitVolts.init -> void
+Bonsai.OEconnect.Data.ChannelInfo.ChannelInfo() -> void
+Bonsai.OEconnect.Data.ChannelInfo.Name.get -> string
+Bonsai.OEconnect.Data.ChannelInfo.Name.init -> void
+Bonsai.OEconnect.Data.ChannelInfo.OriginalIndex.get -> uint
+Bonsai.OEconnect.Data.ChannelInfo.OriginalIndex.init -> void
+Bonsai.OEconnect.Data.ChannelInfo.Units.get -> string
+Bonsai.OEconnect.Data.ChannelInfo.Units.init -> void
+Bonsai.OEconnect.Data.RawBlock.AcquisitionEpoch.get -> ushort
+Bonsai.OEconnect.Data.RawBlock.Channels.get -> System.Collections.Generic.IReadOnlyList<Bonsai.OEconnect.Data.ChannelInfo>
+Bonsai.OEconnect.Data.RawBlock.RawBlock(ulong sampleIndex, ulong hostQpcTicks, ushort streamId, int numChannels, int numSamples, System.ReadOnlyMemory<short> samples, byte sourceId, System.Collections.Generic.IReadOnlyList<Bonsai.OEconnect.Data.ChannelInfo> channels) -> void
+Bonsai.OEconnect.Data.RawBlock.RawBlock(ulong sampleIndex, ulong hostQpcTicks, ushort streamId, int numChannels, int numSamples, System.ReadOnlyMemory<short> samples, byte sourceId, System.Collections.Generic.IReadOnlyList<Bonsai.OEconnect.Data.ChannelInfo> channels, ushort acquisitionEpoch) -> void
+Bonsai.OEconnect.Data.RecordingState
+Bonsai.OEconnect.Data.RecordingState.BoardName.get -> string
+Bonsai.OEconnect.Data.RecordingState.BoardName.init -> void
+Bonsai.OEconnect.Data.RecordingState.Generation.get -> uint
+Bonsai.OEconnect.Data.RecordingState.Generation.init -> void
+Bonsai.OEconnect.Data.RecordingState.IsAcquiring.get -> bool
+Bonsai.OEconnect.Data.RecordingState.IsAcquiring.init -> void
+Bonsai.OEconnect.Data.RecordingState.IsRecording.get -> bool
+Bonsai.OEconnect.Data.RecordingState.IsRecording.init -> void
+Bonsai.OEconnect.Data.RecordingState.ParentDirectory.get -> string
+Bonsai.OEconnect.Data.RecordingState.ParentDirectory.init -> void
+Bonsai.OEconnect.Data.RecordingState.Prefix.get -> string
+Bonsai.OEconnect.Data.RecordingState.Prefix.init -> void
+Bonsai.OEconnect.Data.RecordingState.RecordingState() -> void
+Bonsai.OEconnect.Data.RecordingState.RecordNodes.get -> System.Collections.Generic.IReadOnlyList<Bonsai.OEconnect.Data.RecordNodeState>
+Bonsai.OEconnect.Data.RecordingState.RecordNodes.init -> void
+Bonsai.OEconnect.Data.RecordingState.RequestCookie.get -> uint
+Bonsai.OEconnect.Data.RecordingState.RequestCookie.init -> void
+Bonsai.OEconnect.Data.RecordNodeState
+Bonsai.OEconnect.Data.RecordNodeState.Directory.get -> string
+Bonsai.OEconnect.Data.RecordNodeState.Directory.init -> void
+Bonsai.OEconnect.Data.RecordNodeState.NodeId.get -> int
+Bonsai.OEconnect.Data.RecordNodeState.NodeId.init -> void
+Bonsai.OEconnect.Data.RecordNodeState.RecordingNumber.get -> int
+Bonsai.OEconnect.Data.RecordNodeState.RecordingNumber.init -> void
+Bonsai.OEconnect.Data.RecordNodeState.RecordNodeState() -> void
+Bonsai.OEconnect.Data.ScaledBlock
+Bonsai.OEconnect.Data.ScaledBlock.Channels.get -> System.Collections.Generic.IReadOnlyList<Bonsai.OEconnect.Data.ChannelInfo>
+Bonsai.OEconnect.Data.ScaledBlock.NumChannels.get -> int
+Bonsai.OEconnect.Data.ScaledBlock.NumSamples.get -> int
+Bonsai.OEconnect.Data.ScaledBlock.SampleIndex.get -> ulong
+Bonsai.OEconnect.Data.ScaledBlock.Samples.get -> System.ReadOnlyMemory<double>
+Bonsai.OEconnect.Data.ScaledBlock.ScaledBlock() -> void
+Bonsai.OEconnect.Data.ScaledBlock.ScaledBlock(ulong sampleIndex, byte sourceId, int numChannels, int numSamples, System.ReadOnlyMemory<double> samples, System.Collections.Generic.IReadOnlyList<Bonsai.OEconnect.Data.ChannelInfo> channels) -> void
+Bonsai.OEconnect.Data.ScaledBlock.SourceId.get -> byte
+Bonsai.OEconnect.Data.SessionStatus.HasRecordingState.get -> bool
+Bonsai.OEconnect.Data.SessionStatus.HasRecordingState.init -> void
+Bonsai.OEconnect.Data.SessionStatus.IsAcquiring.get -> bool
+Bonsai.OEconnect.Data.SessionStatus.IsAcquiring.init -> void
+Bonsai.OEconnect.Data.SessionStatus.IsRecording.get -> bool
+Bonsai.OEconnect.Data.SessionStatus.IsRecording.init -> void
+Bonsai.OEconnect.Data.SessionStatus.RecordingDirectory.get -> string
+Bonsai.OEconnect.Data.SessionStatus.RecordingDirectory.init -> void
+Bonsai.OEconnect.Data.SessionStatus.RecordingPrefix.get -> string
+Bonsai.OEconnect.Data.SessionStatus.RecordingPrefix.init -> void
+Bonsai.OEconnect.Data.StreamClockPoint
+Bonsai.OEconnect.Data.StreamClockPoint.HostQpcTicks.get -> ulong
+Bonsai.OEconnect.Data.StreamClockPoint.HostQpcTicks.init -> void
+Bonsai.OEconnect.Data.StreamClockPoint.ProducerTime.get -> System.DateTimeOffset
+Bonsai.OEconnect.Data.StreamClockPoint.ProducerTime.init -> void
+Bonsai.OEconnect.Data.StreamClockPoint.ResidualMicroseconds.get -> double
+Bonsai.OEconnect.Data.StreamClockPoint.ResidualMicroseconds.init -> void
+Bonsai.OEconnect.Data.StreamClockPoint.SampleIndex.get -> ulong
+Bonsai.OEconnect.Data.StreamClockPoint.SampleIndex.init -> void
+Bonsai.OEconnect.Data.StreamClockPoint.SampleRateHz.get -> double
+Bonsai.OEconnect.Data.StreamClockPoint.SampleRateHz.init -> void
+Bonsai.OEconnect.Data.StreamClockPoint.SourceId.get -> byte
+Bonsai.OEconnect.Data.StreamClockPoint.SourceId.init -> void
+Bonsai.OEconnect.Data.StreamClockPoint.StreamClockPoint() -> void
+Bonsai.OEconnect.Data.StreamDescriptor
+Bonsai.OEconnect.Data.StreamDescriptor.Channels.get -> System.Collections.Generic.IReadOnlyList<Bonsai.OEconnect.Data.ChannelInfo>
+Bonsai.OEconnect.Data.StreamDescriptor.Channels.init -> void
+Bonsai.OEconnect.Data.StreamDescriptor.Generation.get -> uint
+Bonsai.OEconnect.Data.StreamDescriptor.Generation.init -> void
+Bonsai.OEconnect.Data.StreamDescriptor.OpenEphysStreamId.get -> ushort
+Bonsai.OEconnect.Data.StreamDescriptor.OpenEphysStreamId.init -> void
+Bonsai.OEconnect.Data.StreamDescriptor.SampleRateHz.get -> double
+Bonsai.OEconnect.Data.StreamDescriptor.SampleRateHz.init -> void
+Bonsai.OEconnect.Data.StreamDescriptor.SourceId.get -> byte
+Bonsai.OEconnect.Data.StreamDescriptor.SourceId.init -> void
+Bonsai.OEconnect.Data.StreamDescriptor.StreamDescriptor() -> void
 Bonsai.OEconnect.Interop.OecErrors
 Bonsai.OEconnect.Interop.OecProtocol
+Bonsai.OEconnect.Operators.ChannelMetadata
+Bonsai.OEconnect.Operators.ChannelMetadata.ChannelMetadata() -> void
+Bonsai.OEconnect.Operators.ChannelMetadata.Process() -> System.IObservable<Bonsai.OEconnect.Data.StreamDescriptor>
+Bonsai.OEconnect.Operators.GetState
+Bonsai.OEconnect.Operators.GetState.Endpoint.get -> string
+Bonsai.OEconnect.Operators.GetState.Endpoint.set -> void
+Bonsai.OEconnect.Operators.GetState.GetState() -> void
+Bonsai.OEconnect.Operators.GetState.Process<T>(System.IObservable<T> source) -> System.IObservable<T>
+Bonsai.OEconnect.Operators.GetState.Timeout.get -> System.TimeSpan
+Bonsai.OEconnect.Operators.GetState.Timeout.set -> void
+Bonsai.OEconnect.Operators.PulseTtl.Timeout.get -> System.TimeSpan
+Bonsai.OEconnect.Operators.PulseTtl.Timeout.set -> void
+Bonsai.OEconnect.Operators.RecordingStates
+Bonsai.OEconnect.Operators.RecordingStates.Process() -> System.IObservable<Bonsai.OEconnect.Data.RecordingState>
+Bonsai.OEconnect.Operators.RecordingStates.RecordingStates() -> void
+Bonsai.OEconnect.Operators.SetTtl.Timeout.get -> System.TimeSpan
+Bonsai.OEconnect.Operators.SetTtl.Timeout.set -> void
+Bonsai.OEconnect.Operators.StartAcquisition
+Bonsai.OEconnect.Operators.StartAcquisition.Endpoint.get -> string
+Bonsai.OEconnect.Operators.StartAcquisition.Endpoint.set -> void
+Bonsai.OEconnect.Operators.StartAcquisition.Process<T>(System.IObservable<T> source) -> System.IObservable<T>
+Bonsai.OEconnect.Operators.StartAcquisition.StartAcquisition() -> void
+Bonsai.OEconnect.Operators.StartAcquisition.Timeout.get -> System.TimeSpan
+Bonsai.OEconnect.Operators.StartAcquisition.Timeout.set -> void
+Bonsai.OEconnect.Operators.StartRecording.Timeout.get -> System.TimeSpan
+Bonsai.OEconnect.Operators.StartRecording.Timeout.set -> void
+Bonsai.OEconnect.Operators.StopAcquisition
+Bonsai.OEconnect.Operators.StopAcquisition.Endpoint.get -> string
+Bonsai.OEconnect.Operators.StopAcquisition.Endpoint.set -> void
+Bonsai.OEconnect.Operators.StopAcquisition.Process<T>(System.IObservable<T> source) -> System.IObservable<T>
+Bonsai.OEconnect.Operators.StopAcquisition.StopAcquisition() -> void
+Bonsai.OEconnect.Operators.StopAcquisition.Timeout.get -> System.TimeSpan
+Bonsai.OEconnect.Operators.StopAcquisition.Timeout.set -> void
+Bonsai.OEconnect.Operators.StopRecording.Timeout.get -> System.TimeSpan
+Bonsai.OEconnect.Operators.StopRecording.Timeout.set -> void
+Bonsai.OEconnect.Operators.StreamClocks
+Bonsai.OEconnect.Operators.StreamClocks.Process() -> System.IObservable<Bonsai.OEconnect.Data.StreamClockPoint>
+Bonsai.OEconnect.Operators.StreamClocks.StreamClocks() -> void
+Bonsai.OEconnect.Operators.ToMat.Process(System.IObservable<Bonsai.OEconnect.Data.ScaledBlock> source) -> System.IObservable<OpenCV.Net.Mat>
+Bonsai.OEconnect.Operators.ToMicrovolts
+Bonsai.OEconnect.Operators.ToMicrovolts.Process(System.IObservable<Bonsai.OEconnect.Data.RawBlock> source) -> System.IObservable<Bonsai.OEconnect.Data.ScaledBlock>
+Bonsai.OEconnect.Operators.ToMicrovolts.ToMicrovolts() -> void
+Bonsai.OEconnect.Operators.ToPhysicalUnits
+Bonsai.OEconnect.Operators.ToPhysicalUnits.Process(System.IObservable<Bonsai.OEconnect.Data.RawBlock> source) -> System.IObservable<Bonsai.OEconnect.Data.ScaledBlock>
+Bonsai.OEconnect.Operators.ToPhysicalUnits.ToPhysicalUnits() -> void
+Bonsai.OEconnect.Sessions.Session.Descriptors.get -> System.Collections.Generic.IReadOnlyList<Bonsai.OEconnect.Data.StreamDescriptor>
+Bonsai.OEconnect.Sessions.Session.EstimatedLagMs.get -> double
+Bonsai.OEconnect.Sessions.Session.Recording.get -> Bonsai.OEconnect.Data.RecordingState
+Bonsai.OEconnect.Sessions.Session.SendCommandAsync(ushort commandId, System.ReadOnlyMemory<byte> arguments, System.TimeSpan timeout, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<ushort>
+const Bonsai.OEconnect.Interop.OecErrors.BadCrc = 5 -> ushort
 const Bonsai.OEconnect.Interop.OecErrors.BadMagic = 3 -> ushort
 const Bonsai.OEconnect.Interop.OecErrors.FrameTooLarge = 2 -> ushort
 const Bonsai.OEconnect.Interop.OecErrors.ProtocolVersionMismatch = 1 -> ushort
 const Bonsai.OEconnect.Interop.OecErrors.UnsupportedBoardSdk = 4 -> ushort
 const Bonsai.OEconnect.Interop.OecProtocol.VersionMajor = 1 -> byte
-const Bonsai.OEconnect.Interop.OecProtocol.VersionMinor = 1 -> byte
 Bonsai.OEconnect.Data.SessionStatus.LastErrorCode.get -> ushort
 Bonsai.OEconnect.Data.SessionStatus.LastErrorCode.init -> void
 Bonsai.OEconnect.Data.SessionStatus.LastErrorMessage.get -> string
@@ -34,3 +168,14 @@ Bonsai.OEconnect.Interop.OecFlags
 const Bonsai.OEconnect.Interop.OecFlags.Continuation = 1 -> ushort
 const Bonsai.OEconnect.Interop.OecFlags.LostData = 2 -> ushort
 const Bonsai.OEconnect.Interop.OecFlags.MaxContinuationSlots = 4 -> ulong
+Bonsai.OEconnect.Operators.RawSamples.SourceId.get -> int
+Bonsai.OEconnect.Operators.RawSamples.SourceId.set -> void
+Bonsai.OEconnect.Operators.FilteredSamples.SourceId.get -> int
+Bonsai.OEconnect.Operators.FilteredSamples.SourceId.set -> void
+const Bonsai.OEconnect.Interop.OecProtocol.VersionMinor = 2 -> byte
+const Bonsai.OEconnect.Interop.OecStreams.ChannelMeta = 17 -> ushort
+const Bonsai.OEconnect.Interop.OecStreams.State = 19 -> ushort
+const Bonsai.OEconnect.Interop.OecStreams.StreamClock = 18 -> ushort
+readonly Bonsai.OEconnect.Sessions.Session.ClockSubject -> System.Reactive.Subjects.Subject<Bonsai.OEconnect.Data.StreamClockPoint>
+readonly Bonsai.OEconnect.Sessions.Session.MetadataSubject -> System.Reactive.Subjects.ReplaySubject<Bonsai.OEconnect.Data.StreamDescriptor>
+readonly Bonsai.OEconnect.Sessions.Session.RecordingSubject -> System.Reactive.Subjects.ReplaySubject<Bonsai.OEconnect.Data.RecordingState>

@@ -50,7 +50,11 @@ PLUGIN_BUILD="$ROOT/build-oe-plugin-api$API_VER"
 DIST="$ROOT/dist-oe-plugin/api-v$API_VER"
 
 echo "== Stage 1: configure Open Ephys GUI (generate headers) =="
-cmake -S "$GUI" -B "$GUI_BUILD" -DCMAKE_BUILD_TYPE="$CONFIG"
+ARCH_ARGS=()
+if [ "$(uname -s)" = Darwin ]; then
+  ARCH_ARGS+=( "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" )
+fi
+cmake -S "$GUI" -B "$GUI_BUILD" -DCMAKE_BUILD_TYPE="$CONFIG" "${ARCH_ARGS[@]}"
 
 # The POSIX plugin resolves JUCE symbols from the host at load, so it needs only
 # the generated headers, not the built GUI. If configure already produced
@@ -73,7 +77,7 @@ echo "== Stage 2: build OEconnect plugin =="
 # against one version and (on MSVC) link another.
 CMAKE_ARGS=( -S "$PLUGIN_SRC" -B "$PLUGIN_BUILD" -DCMAKE_BUILD_TYPE="$CONFIG" "-DGUI_BASE_DIR=$GUI" )
 [ -n "$OELIB" ] && CMAKE_ARGS+=( "-DOPEN_EPHYS_LIB=$OELIB" )
-cmake "${CMAKE_ARGS[@]}"
+cmake "${CMAKE_ARGS[@]}" "${ARCH_ARGS[@]}"
 cmake --build "$PLUGIN_BUILD" --config "$CONFIG" --parallel
 
 # The shared library has PREFIX "" and OUTPUT_NAME OEconnect -> OEconnect.so /
@@ -85,6 +89,10 @@ PLUGIN_LIB="$(find "$PLUGIN_BUILD" \
 
 mkdir -p "$DIST"
 cp -R "$PLUGIN_LIB" "$DIST/"
+cp "$PLUGIN_BUILD/_deps/sodium-src/libsodium/LICENSE" "$DIST/libsodium-LICENSE.txt"
+cp "$PLUGIN_BUILD/_deps/libzmq-src/LICENSE" "$DIST/libzmq-LICENSE.txt"
+cp "$GUI/LICENSE" "$DIST/OpenEphys-GUI-LICENSE.txt"
+cp "$ROOT/../../LICENSE" "$DIST/OEconnect-LICENSE.txt"
 
 echo "OEconnect plugin built: $PLUGIN_LIB"
 echo "Copied to: $DIST"

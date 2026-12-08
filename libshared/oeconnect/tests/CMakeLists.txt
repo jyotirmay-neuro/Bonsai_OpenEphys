@@ -1,8 +1,8 @@
 include(FetchContent)
 FetchContent_Declare(
   googletest
-  URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.tar.gz
-  URL_HASH SHA256=8ad598c73ad796e0d8280b082cebd82a630d73e73cd3c70057938a6501bba5d7
+  URL https://github.com/google/googletest/archive/refs/tags/v1.18.0.tar.gz
+  URL_HASH SHA256=6e3191c1455468b3fc35a417fb565c1c5071aee1b7e7f85e30cf48a98d37d8b5
 )
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
@@ -18,6 +18,8 @@ add_executable(oec_tests
   test_sidecar.cc
 )
 target_link_libraries(oec_tests PRIVATE oeconnect GTest::gtest_main)
+get_filename_component(OEC_GOLDEN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/golden/v1.0" ABSOLUTE)
+target_compile_definitions(oec_tests PRIVATE OEC_GOLDEN_DIR="${OEC_GOLDEN_DIR}")
 if(WIN32)
   target_compile_definitions(oec_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
@@ -29,7 +31,7 @@ target_link_libraries(oec_stress_ringbuf PRIVATE oeconnect)
 
 # Maintenance tool: regenerates the v1.0 golden wire corpus (tests/golden/v1.0).
 # Not run by ctest; invoked deliberately via `--target regen_all`.
-add_executable(regen_all ${CMAKE_SOURCE_DIR}/../../tests/golden/v1.0/regen_all.cc)
+add_executable(regen_all "${OEC_GOLDEN_DIR}/regen_all.cc")
 target_link_libraries(regen_all PRIVATE oeconnect)
 if(WIN32)
   target_compile_definitions(regen_all PRIVATE _CRT_SECURE_NO_WARNINGS)

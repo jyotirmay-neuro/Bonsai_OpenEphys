@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <cstddef>
 #include <vector>
+#include <stdexcept>
+#include "oeconnect/frame.h"
 
 namespace oec::plugin {
 
@@ -21,18 +23,21 @@ struct AckEntry {
  * Bounded lock-free MPSC queue keyed by sequence numbers (Vyukov MPMC variant
  * restricted to single consumer). Capacity must be a power of two.
  */
-class AckOutbox {
+template<typename Entry>
+class BoundedOutbox {
 public:
-    explicit AckOutbox(size_t capacity)
+    explicit BoundedOutbox(size_t capacity)
         : capacity_(capacity), mask_(capacity - 1),
           cells_(capacity), enqueue_pos_(0), dequeue_pos_(0)
     {
+        if (capacity < 2 || (capacity & (capacity - 1)) != 0)
+            throw std::invalid_argument("outbox capacity must be a power of two >= 2");
         for (size_t i = 0; i < capacity; ++i) {
             cells_[i].sequence.store(i, std::memory_order_relaxed);
         }
     }
 
-    bool tryPush(const AckEntry& e) noexcept {
+    bool tryPush(const Entry& e) noexcept {
         size_t pos = enqueue_pos_.load(std::memory_order_relaxed);
         for (;;) {
             Cell& cell = cells_[pos & mask_];
@@ -53,7 +58,7 @@ public:
         }
     }
 
-    bool tryPop(AckEntry& out) noexcept {
+    bool tryPop(Entry& out) noexcept {
         size_t pos = dequeue_pos_.load(std::memory_order_relaxed);
         Cell& cell = cells_[pos & mask_];
         size_t seq = cell.sequence.load(std::memory_order_acquire);
@@ -70,7 +75,7 @@ public:
 private:
     struct Cell {
         std::atomic<size_t> sequence;
-        AckEntry data;
+        Entry data;
     };
     const size_t capacity_;
     const size_t mask_;
@@ -78,5 +83,12 @@ private:
     alignas(64) std::atomic<size_t> enqueue_pos_;
     alignas(64) std::atomic<size_t> dequeue_pos_;
 };
+
+struct StateEntry {
+    oec_state_head_t head{};
+    oec_recording_node_t nodes[OEC_STATE_NODES_PER_PAGE]{};
+};
+using AckOutbox = BoundedOutbox<AckEntry>;
+using StateOutbox = BoundedOutbox<StateEntry>;
 
 }  // namespace oec::plugin

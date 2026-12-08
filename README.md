@@ -2,18 +2,19 @@
 
 Bidirectional, low-latency bridge between the Open Ephys GUI and Bonsai-rx.
 
-- **Hard-RT tier:** lock-free shared-memory ring buffers on a single machine.
-  Wait-free producer; the consumer wakes in well under a millisecond.
-- **Soft-RT tier:** ZeroMQ over loopback or LAN for cross-machine deployments.
-  1–5 ms typical.
+- **Same-host tier:** lock-free shared-memory ring buffers.
+  A full ring rejects incoming writes and reports the gap on subsequent data.
+- **Network tier:** ZeroMQ over loopback or LAN for cross-machine deployments.
 - **Secure by default:** the ZMQ transport binds loopback only; any
   network-reachable bind requires CURVE authentication or refuses to start.
 
-> **Read [`docs/status.md`](docs/status.md) before relying on any capability.**
+> **Version 0.1.0 uses wire protocol 1.2.** See
+> [compatibility and limitations](docs/status.md) for platform coverage and
+> [configuration](docs/configuration.md) for LAN authentication.
 > Continuous data streaming, recording control, clock sync and TTL output all work
 > end to end. TTL reaches hardware via OE's event bus plus a downstream output
 > plugin (board-agnostic). Spike and TTL-event streams are republished from OE's
-> event bus. Builds for OE GUI 1.0.x and 0.6.x — one DLL per plugin API version,
+> event bus. The default GUI is 1.1.0; older GUIs use separate builds,
 > see [`docs/oe-version-compatibility.md`](docs/oe-version-compatibility.md).
 
 ## Quick start
@@ -22,7 +23,7 @@ Bidirectional, low-latency bridge between the Open Ephys GUI and Bonsai-rx.
    [latest release](https://github.com/jyotirmay-neuro/Bonsai_OpenEphys/releases/latest)
    — no build toolchain needed. (Or [build from source](#build).) Full steps:
    [`docs/install.md`](docs/install.md#download-prebuilt-binaries).
-2. Copy the OE plugin (`OEconnect.dll` / `.so` / `.dylib`) into the OE GUI
+2. Copy the OE plugin (`OEconnect.dll` / `.so` / `.bundle`) into the OE GUI
    `plugins` folder, restart the GUI, and drop the **OEconnect** sink into your
    signal chain, downstream of an acquisition source.
 3. Install `Bonsai.OEconnect.nupkg` into Bonsai — see [`docs/install.md`](docs/install.md).
@@ -41,8 +42,7 @@ Option-by-option walkthrough, including which settings are compatible with which
 
 Data always flows **OE → Bonsai**; commands always flow **Bonsai → OE**. Bonsai
 never talks to acquisition-board firmware directly — every hardware action
-crosses the plugin, so the OE recording stays the single source of truth. See
-[`docs/architecture-rules.md`](docs/architecture-rules.md).
+crosses the plugin, so the OE recording captures the bridge's output events.
 
 The wire format is a frozen, authoritative v1 protocol that all three artifacts
 (`liboeconnect`, the OE plugin, the Bonsai package) conform to; the protocol
@@ -58,13 +58,14 @@ libshared/oeconnect/               ← C ABI shared library (frames, rings, drif
 plugin-openephys/OEconnect/        ← C++/JUCE plugin for the OE GUI
 package-bonsai/Bonsai.OEconnect/   ← .NET Bonsai package
 examples/                          ← OE signal chains + Bonsai workflows
-docs/                              ← status, configuration, design, perf
+docs/                              ← installation, configuration, compatibility
 ci/                                ← CI helper scripts
 ```
 
 ## Build
 
 Windows, Visual Studio 2022 build tools, CMake ≥ 3.20, .NET SDK 10.
+Managed targets are .NET Framework 4.7.2, .NET 8 and .NET 10 LTS.
 
 **OE plugin** — two stages: build the GUI once, then the plugin against it.
 
@@ -72,7 +73,7 @@ Windows, Visual Studio 2022 build tools, CMake ≥ 3.20, .NET SDK 10.
 git submodule update --init --recursive
 cd plugin-openephys/OEconnect
 pwsh ./build-oe-plugin.ps1 -Config Release
-# -> dist-oe-plugin/OEconnect.dll
+# -> dist-oe-plugin/api-v10/OEconnect.dll
 ```
 
 **Bonsai package** — bundles the native `oeconnect.dll`, so build that first.
@@ -93,18 +94,18 @@ Per-subsystem detail:
 ## Tests
 
 ```powershell
-# C core (36 tests)
+# C core (39 tests)
 cmake -S libshared/oeconnect -B libshared/oeconnect/build -DOEC_BUILD_TESTS=ON
 cmake --build libshared/oeconnect/build --config Release
 ctest --test-dir libshared/oeconnect/build -C Release --output-on-failure
 
-# Plugin (28 tests)
+# Plugin (33 tests)
 cmake -S plugin-openephys/OEconnect -B plugin-openephys/OEconnect/build -DOEC_PLUGIN_BUILD_TESTS=ON
 cmake --build plugin-openephys/OEconnect/build --config Release
 ctest --test-dir plugin-openephys/OEconnect/build -C Release --output-on-failure
 
-# Bonsai package (37 tests, incl. an end-to-end shared-memory round trip)
-dotnet test package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests -c Release
+# Bonsai package (51 tests per target, including the required synthetic round trip)
+dotnet test --project package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests/Bonsai.OEconnect.Tests.csproj -c Release -f net10.0
 ```
 
 ## Documentation
@@ -115,7 +116,5 @@ dotnet test package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests -c Rele
 | [docs/wire-protocol-explained.md](docs/wire-protocol-explained.md) | The wire protocol explained end to end — frame, rings, sync, ZMQ |
 | [docs/oe-version-compatibility.md](docs/oe-version-compatibility.md) | Which OE GUI versions and boards are supported, and why |
 | [docs/configuration.md](docs/configuration.md) | Every option, compatibility matrix, troubleshooting |
-| [docs/architecture-rules.md](docs/architecture-rules.md) | Non-negotiable design constraints |
-| [docs/compat-policy.md](docs/compat-policy.md) | Versioning and compatibility policy |
 | [docs/perf/closed_loop_latency.md](docs/perf/closed_loop_latency.md) | Latency measurement procedure |
 | [docs/install.md](docs/install.md) | Installing the built artifacts |

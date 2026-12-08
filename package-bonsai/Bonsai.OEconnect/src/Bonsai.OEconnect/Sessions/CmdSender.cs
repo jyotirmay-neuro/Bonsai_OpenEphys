@@ -15,6 +15,8 @@ internal static class CmdSender
     /// <summary>Builds a CMD frame: header + {cmd_id, cookie, body...}.</summary>
     public static byte[] BuildCmd(ushort cmdId, uint cookie, ReadOnlySpan<byte> body)
     {
+        if (body.Length > 4096 - 38)
+            throw new ArgumentException("Command exceeds the 4096-byte control slot", nameof(body));
         int hdr = Marshal.SizeOf<OecFrameHeader>();
         int payload = 6 + body.Length;          /* cmd_id_u16 + cookie_u32 + body */
         var buf = new byte[hdr + payload];
@@ -59,18 +61,34 @@ internal static class CmdSender
     public static bool SendStartRecord(ITransportClient t, string directory, string prefix, out uint cookie)
     {
         cookie = NextCookie();
+        return t.PostCmd(BuildCmd(OecCmds.StartRecord, cookie, StartRecordArguments(directory, prefix)));
+    }
+
+    internal static byte[] StartRecordArguments(string directory, string prefix)
+    {
+        if (directory == null || prefix == null) throw new ArgumentNullException();
+        if (directory.IndexOf('\0') >= 0 || prefix.IndexOf('\0') >= 0)
+            throw new ArgumentException("Recording names cannot contain NUL characters");
         var dirBytes = System.Text.Encoding.UTF8.GetBytes(directory);
         var preBytes = System.Text.Encoding.UTF8.GetBytes(prefix);
-        var body = new byte[2 + dirBytes.Length + 2 + preBytes.Length];
-        ushort dlen = (ushort)dirBytes.Length;
-        body[0] = (byte)(dlen & 0xFF);
-        body[1] = (byte)(dlen >> 8);
-        Buffer.BlockCopy(dirBytes, 0, body, 2, dirBytes.Length);
-        ushort plen = (ushort)preBytes.Length;
-        body[2 + dirBytes.Length]     = (byte)(plen & 0xFF);
-        body[3 + dirBytes.Length]     = (byte)(plen >> 8);
-        Buffer.BlockCopy(preBytes, 0, body, 4 + dirBytes.Length, preBytes.Length);
-        return t.PostCmd(BuildCmd(OecCmds.StartRecord, cookie, body));
+        if (dirBytes.Length > ushort.MaxValue || preBytes.Length > ushort.MaxValue ||
+            dirBytes.Length + preBytes.Length + 4 > 4096 - 38)
+            throw new ArgumentException("Recording names exceed the command slot capacity");
+        var body = new byte[dirBytes.Length + preBytes.Length + 4];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(body, (ushort)dirBytes.Length);
+        dirBytes.CopyTo(body, 2);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(body.AsSpan(2 + dirBytes.Length), (ushort)preBytes.Length);
+        preBytes.CopyTo(body, 4 + dirBytes.Length);
+        return body;
+    }
+
+    internal static byte[] PulseArguments(byte line, bool high, uint width)
+    {
+        if (width == 0) throw new ArgumentOutOfRangeException(nameof(width));
+        var body = new byte[6];
+        body[0] = line; body[1] = high ? (byte)1 : (byte)0;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(body.AsSpan(2), width);
+        return body;
     }
 
     public static bool SendStopRecord(ITransportClient t, out uint cookie)

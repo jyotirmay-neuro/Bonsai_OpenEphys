@@ -1,4 +1,5 @@
 # Tooling caches
+__pycache__/
 .code-graph/
 .superpowers/
 
@@ -62,3 +63,11 @@ dist-oe-plugin/
 # Local-only: project instructions and internal wire-protocol spec (untracked)
 CLAUDE.md
 /spec/
+
+# Private project context and working notes
+/AGENTS.md
+/codex-memory/
+/docs/superpowers/
+/docs/audit-*.md
+/docs/architecture-rules.md
+/docs/compat-policy.md

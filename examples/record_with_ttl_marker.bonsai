@@ -7,18 +7,18 @@
   xmlns="https://bonsai-rx.org/2018/workflow">
   <Workflow>
     <Nodes>
-      <Expression xsi:type="rx:Timer">
-        <Period>PT0S</Period>
+      <Expression xsi:type="Combinator">
+        <Combinator xsi:type="rx:Timer"><DueTime>PT0S</DueTime></Combinator>
       </Expression>
       <Expression xsi:type="Combinator">
         <Combinator xsi:type="oec:StartRecording">
           <Endpoint></Endpoint>
-          <Directory>D:\data\session</Directory>
-          <Prefix>mouse42</Prefix>
+          <Directory></Directory>
+          <Prefix>bonsai_</Prefix>
         </Combinator>
       </Expression>
-      <Expression xsi:type="rx:Interval">
-        <Period>PT5S</Period>
+      <Expression xsi:type="Combinator">
+        <Combinator xsi:type="rx:Timer"><DueTime>PT5S</DueTime><Period>PT5S</Period></Combinator>
       </Expression>
       <Expression xsi:type="Combinator">
         <Combinator xsi:type="oec:PulseTtl">

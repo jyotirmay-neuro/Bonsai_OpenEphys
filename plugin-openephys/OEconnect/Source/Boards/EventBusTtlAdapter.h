@@ -19,7 +19,7 @@ public:
     virtual ~ITtlEventEmitter() = default;
 
     /** Publish a TTL state change `sample_in_block` samples into the current
-     *  process() block. Wait-free: a fixed-size lock-free push. */
+     *  process() block, on the audio thread. The host event API may allocate. */
     virtual void emitTtlEdge(int sample_in_block, int line, bool state) = 0;
 
     /** Broadcast the acquisition board's remote-control pulse command.
@@ -68,9 +68,9 @@ public:
      *  grammar has no latch form, so SetTtl never takes this path. */
     bool triggerPulse(uint8_t line, uint32_t width_us) override {
         if (!emitter_ || !direct_trigger_) return false;
-        int width_ms = (int)((width_us + 999u) / 1000u);   /* round up */
-        if (width_ms < 1) width_ms = 1;
-        emitter_->sendBoardTrigger((int)line, width_ms);
+        if (line >= 8 || width_us < 10000u || width_us > 5000000u) return false;
+        const int width_ms = (int)((width_us + 999u) / 1000u);
+        emitter_->sendBoardTrigger((int)line + 1, width_ms);
         return true;
     }
 
@@ -83,7 +83,7 @@ public:
 private:
     ITtlEventEmitter*     emitter_ = nullptr;
     std::string           board_name_;
-    bool                  direct_trigger_ = false;
+    std::atomic<bool>     direct_trigger_{false};
     std::atomic<uint64_t> block_start_sample_{0};
 };
 

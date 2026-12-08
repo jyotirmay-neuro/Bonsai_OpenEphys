@@ -2,10 +2,11 @@
 
 NuGet package providing Bonsai-rx operators for OpenEphys streaming and control.
 
-Talks to the OEconnect OE GUI plugin over shared memory (same machine,
-sub-millisecond) or ZeroMQ (cross-machine, 1–5 ms). See
-[`docs/configuration.md`](../../docs/configuration.md) for options and
-[`docs/status.md`](../../docs/status.md) for what is functional.
+Talks to the OEconnect OE GUI plugin over shared memory on the same machine
+or ZeroMQ across machines. Physical latency depends on acquisition and GUI
+buffering. Builds target .NET Framework 4.7.2, .NET 8 and .NET 10 LTS. See
+[`docs/configuration.md`](https://github.com/jyotirmay-neuro/Bonsai_OpenEphys/blob/main/docs/configuration.md) for options and
+[`docs/status.md`](https://github.com/jyotirmay-neuro/Bonsai_OpenEphys/blob/main/docs/status.md) for what is functional.
 
 ## Build
 
@@ -18,11 +19,12 @@ cmake -S ../../libshared/oeconnect -B ../../libshared/oeconnect/build
 cmake --build ../../libshared/oeconnect/build --config Release
 
 dotnet build src/Bonsai.OEconnect/Bonsai.OEconnect.csproj -c Release
-dotnet test  tests/Bonsai.OEconnect.Tests -c Release
+dotnet test --project tests/Bonsai.OEconnect.Tests/Bonsai.OEconnect.Tests.csproj -c Release -f net10.0
 dotnet pack  src/Bonsai.OEconnect/Bonsai.OEconnect.csproj -c Release -o ../../dist/nupkg
 ```
 
-Targets `net472` (the framework Bonsai runs on) and `net6.0`.
+Targets net472, net8.0 and net10.0. .NET 8 is a legacy host compatibility
+target; .NET 10 is LTS. The net10 binaries are also tested on .NET 11.
 
 > `PackageTags` **must** contain `Bonsai` with a capital B. Bonsai matches that
 > tag case-sensitively to decide whether to register the assembly in
@@ -31,7 +33,7 @@ Targets `net472` (the framework Bonsai runs on) and `net6.0`.
 
 ## Install
 
-See [`docs/install.md`](../../docs/install.md). Briefly: add `dist/nupkg` as a
+See [`docs/install.md`](https://github.com/jyotirmay-neuro/Bonsai_OpenEphys/blob/main/docs/install.md). Briefly: add `dist/nupkg` as a
 package source in **Tools ▸ Manage Packages**, install `Bonsai.OEconnect`,
 restart Bonsai.
 
@@ -49,10 +51,16 @@ single connection.
 | Source | `OpenEphysSession` | 1 Hz liveness / frame / drop counts | **Working** |
 | Source | `Spikes` | Spike events | **Working** — needs an upstream Spike Detector in the OE chain |
 | Source | `TtlEvents` | TTL edges | **Working** — board digital inputs + upstream event generators |
+| Source | `ChannelMetadata` | Channel names, indices, units and bitVolts | **Working** |
+| Source | `RecordingStates` | GUI mode, Record Node paths and numbers | **Working** |
+| Source | `StreamClocks` | Independent clock/UTC observations | **Working** |
+| Transform | `ToPhysicalUnits` / `ToMicrovolts` | Calibrated double samples | **Working** — waits for metadata |
 | Transform | `ToMat` | `RawBlock` → OpenCV `Mat` (rows = channels) | **Working** |
 | Transform | `SampleToHostTime` | Drift-corrected `DateTimeOffset` per block | **Working** |
 | Sink | `StartRecording` | Start every OE Record Node | **Working** |
 | Sink | `StopRecording` | Stop recording; acquisition continues | **Working** |
+| Sink | `StartAcquisition` / `StopAcquisition` | Acquisition with terminal ACKs | **Working**, including idle restart |
+| Sink | `GetState` | Request a RecordingStates snapshot | **Working** |
 | Sink | `SetTtl` | Latch a TTL line high/low | **Working** — needs a downstream output plugin |
 | Sink | `PulseTtl` | Pulse a line, auto-clear after a width | **Working** — output plugin, or *Direct board trigger* |
 
@@ -67,11 +75,13 @@ RawSamples  →  ToMat  →  (right-click ToMat → Visualizer)
 `ToMat` yields an OpenCV `Mat` with **rows = channels, cols = samples**, which the
 Bonsai.Dsp matrix/waveform visualizers render as live traces.
 
-**Units:** samples are `int16` **ADC counts**, not microvolts. Multiply by the
-channel's `bitVolts` (shown in the OE GUI) to convert.
+**Units:** RawBlock samples are int16 ADC counts. Use
+`RawSamples → ToMicrovolts → ToMat` for calibrated traces, or ToPhysicalUnits for
+the source's advertised units. Scaling omits blocks arriving before complete
+metadata. Each block exposes its channel metadata.
 
-**Buffer lifetime:** `RawBlock.Samples` is only valid inside the `OnNext` call.
-Use `Clone()` or `Samples.ToArray()` to retain it. `ToMat` already copies.
+**Buffer lifetime:** session-decoded blocks own their storage and remain valid
+after OnNext. Clone makes a separate copy; ToMat also copies.
 
 ## Health check
 
@@ -85,9 +95,12 @@ Add an `OpenEphysSession` node and watch:
 acquisition is running and **Stream continuous** is enabled in the plugin editor.
 
 > `DropCount` counts frames carrying `BIT_LOST_DATA`, i.e. the number of **gaps**,
-> not the number of frames lost — the OE editor's status line has that total. One
-> case stays invisible from Bonsai: a block over ~1023 channels (at a 32-sample
-> block) exceeds one 64 KiB ring slot, so nothing is ever published and there is no
-> frame to carry the flag. Check the OE editor if Bonsai sees pure silence.
+> not the number of frames lost — the OE editor's status line has that total.
+> Large callbacks split along time while retaining selected channels. One sample
+> across all selected channels must still fit in a slot.
 
-See `examples/` for ready-to-run workflows.
+Command sinks await terminal ACKs and propagate errors. Recording mode confirms
+the GUI request; its writer may still be opening files. See
+[recording semantics](https://github.com/jyotirmay-neuro/Bonsai_OpenEphys/blob/main/docs/status.md). Timeout cannot undo a posted command.
+
+See the [examples](https://github.com/jyotirmay-neuro/Bonsai_OpenEphys/tree/main/examples) for workflows.

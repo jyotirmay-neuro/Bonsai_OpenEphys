@@ -1,11 +1,12 @@
 # Closed-loop latency verification (manual)
 
-This is the headline-number procedure for OEconnect. It is **manual** —
-automated CI cannot drive real hardware.
+This optional rig procedure measures physical latency on your setup. Software
+tests and ring throughput do not establish physical input-to-output latency.
 
 ## Equipment
 
-- Open Ephys Acquisition Board (Rhythm FPGA) running firmware ≥ 3.0.
+- An acquisition board and output plugin with matching supported gateware and
+  firmware; check the installed Open Ephys source/output plugin documentation.
 - Oscilloscope with ≥ 100 MS/s and a histogram math function (e.g.
   Tektronix MDO3000 series, Picoscope 5000, equivalent).
 - Function generator capable of TTL output @ 100 Hz with < 10 µs jitter.
@@ -16,18 +17,19 @@ automated CI cannot drive real hardware.
 ## Software setup
 
 1. Build all three subsystems in Release.
-2. Install `OEconnect.bundle` into the OE GUI plugin folder.
+2. Install the OEconnect binary built for the actual GUI and platform.
 3. Build the Bonsai workflow:
    ```
    TtlEvents → Where(it.Line == 0 && it.Edge == 1) → PulseTtl(Line = 2, WidthMicroseconds = 500)
    ```
 4. OE signal chain:
    ```
-   [Rhythm FPGA] → [OEconnect (transport = SharedMem)] → [Record Node]
+   [Source] → [OEconnect: SharedMem] → [Acq Board Output] → [Record Node]
    ```
-5. Set OE block size to 32 samples (matches the protocol default; smaller
-   blocks shave latency at the cost of CPU).
-6. Confirm OEconnect editor shows: *Mode: SharedMem, Board: Rhythm FPGA, drops: 0*.
+5. Configure the output plugin to consume OEconnect's TTL channel and map line 2
+   to the measured physical output. Leave Direct board trigger off for this test.
+6. Record the source's actual callback size/rate, transport and drop count.
+   Callback size is controlled by the source, not by OEconnect.
 
 ## Run
 
@@ -41,18 +43,20 @@ automated CI cannot drive real hardware.
    - Time/div: 200 µs.
 5. Acquire for the full 10 minutes.
 
-## Pass criteria
+## Report results
 
-- **SharedMem mode**: p99.9 of in→out latency < 1 ms. Median < 200 µs.
-- **ZMQ-loopback mode** (re-run with editor *Transport: Zmq*,
-  *Bind: 127.0.0.1*): p99 < 5 ms. Median < 1 ms.
+Report median, p95, p99, p99.9, maximum, missed edges and pulse width for each
+transport. Define the experiment's acceptable budget before the run. There is no
+demonstrated universal <1 ms bound; acquisition, USB, host scheduling and output
+plugin behavior are included in this measurement.
 
 Record histogram screenshot, raw CSV, and the OE recording session ID in
 the [release notes](../release-notes/) for the version under test.
 
 ## What to do if it fails
 
-- p99.9 just over 1 ms (≈ 1.1–1.5 ms): try `block_size = 16` and rerun.
+- If the source supports callback-size configuration, compare supported sizes
+  while keeping channel count, rate and workload fixed.
 - Heavy long-tail spikes (occasional > 5 ms): check Windows Power Plan is
   *High performance*; disable USB selective suspend; pin OE GUI process to
   one CPU package; disable Hyper-V virtualisation if not needed.

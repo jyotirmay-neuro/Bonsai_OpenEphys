@@ -1,14 +1,11 @@
 #include "OEconnectEditor.h"
 #include "Compat/OECompat.h"
-#include <cstdio>
 
 namespace oec::plugin {
 
-#define OECDIAG(msg) do { std::FILE* _f = std::fopen("oecdiag.log", "a"); \
-    if (_f) { std::fprintf(_f, "%s\n", msg); std::fclose(_f); } } while (0)
 
 OEconnectEditor::OEconnectEditor(GenericProcessor* p) : GenericEditor(p) {
-    OECDIAG("editor ctor enter");
+
     desiredWidth = 350;
 
     /* Parameter editors are built by the framework from the declarations in
@@ -30,13 +27,16 @@ OEconnectEditor::OEconnectEditor(GenericProcessor* p) : GenericEditor(p) {
     OEC_ADD_TEXT_EDITOR("zmq_data_port", 150, 120);
     OEC_ADD_TEXT_EDITOR("zmq_cmd_port", 245, 120);
 
+    OEC_ADD_TEXT_EDITOR("channels", 10, 148);
+    OEC_ADD_TEXT_EDITOR("wakeup_batch", 200, 148);
+
     status_.setText("idle", dontSendNotification);
     status_.setJustificationType(Justification::topLeft);
     status_.setFont(OEC_FONT(12.0f));
     addAndMakeVisible(status_);
 
     startTimerHz(2);
-    OECDIAG("editor ctor exit");
+
 }
 
 OEconnectEditor::~OEconnectEditor() { stopTimer(); }
@@ -54,7 +54,7 @@ void OEconnectEditor::timerCallback() {
 void OEconnectEditor::resized() {
     GenericEditor::resized();
     auto area = getLocalBounds().reduced(6);
-    status_.setBounds(area.getX(), 152, area.getWidth(), 34);
+    status_.setBounds(area.getX(), 180, area.getWidth(), 34);
 }
 
 GenericEditor* createOEconnectEditor(OEconnectJuceProcessor* p) {

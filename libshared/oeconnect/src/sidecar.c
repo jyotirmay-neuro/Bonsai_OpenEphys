@@ -58,28 +58,35 @@ oec_status_t oec_sidecar_path(int pid, int node_id, char *out_buf, size_t out_bu
     return OEC_OK;
 }
 
+static void write_string(FILE *f, const char *key, const char *value) {
+    fprintf(f, "  \"%s\": \"", key);
+    for (const unsigned char *p = (const unsigned char *)value; *p; ++p) {
+        if (*p < 0x20) {
+            fprintf(f, "\\u%04x", (unsigned int)*p);
+        } else {
+            if (*p == '"' || *p == '\\') fputc('\\', f);
+            fputc(*p, f);
+        }
+    }
+    fputs("\",\n", f);
+}
+
 oec_status_t oec_sidecar_write(const oec_sidecar_t *s) {
     if (!s) return OEC_E_INVALID_ARG;
     char path[512];
     if (oec_sidecar_path(s->pid, s->node_id, path, sizeof(path)) != OEC_OK) return OEC_E_SYSCALL;
     FILE *f = fopen(path, "wb");
     if (!f) return OEC_E_SYSCALL;
-    fprintf(f,
-        "{\n"
-        "  \"pid\": %d,\n"
-        "  \"node_id\": %d,\n"
-        "  \"shm_region\": \"%s\",\n"
-        "  \"data_event\": \"%s\",\n"
-        "  \"cmd_event\": \"%s\",\n"
-        "  \"zmq_fallback_endpoint\": \"%s\",\n"
-        "  \"zmq_cmd_endpoint\": \"%s\",\n"
-        "  \"spec_version\": \"%s\",\n"
-        "  \"started_unix_ns\": %llu\n"
-        "}\n",
-        s->pid, s->node_id, s->shm_region, s->data_event, s->cmd_event,
-        s->zmq_fallback_endpoint, s->zmq_cmd_endpoint,
-        s->spec_version, (unsigned long long)s->started_unix_ns);
-    fclose(f);
+    fprintf(f, "{\n  \"pid\": %d,\n  \"node_id\": %d,\n", s->pid, s->node_id);
+    write_string(f, "shm_region", s->shm_region);
+    write_string(f, "data_event", s->data_event);
+    write_string(f, "cmd_event", s->cmd_event);
+    write_string(f, "zmq_fallback_endpoint", s->zmq_fallback_endpoint);
+    write_string(f, "zmq_cmd_endpoint", s->zmq_cmd_endpoint);
+    write_string(f, "spec_version", s->spec_version);
+    fprintf(f, "  \"started_unix_ns\": %llu\n}\n", (unsigned long long)s->started_unix_ns);
+    int failed = ferror(f);
+    if (fclose(f) != 0 || failed) return OEC_E_SYSCALL;
     return OEC_OK;
 }
 
@@ -91,12 +98,26 @@ static int extract_string(const char *buf, const char *key, char *out, size_t ou
     p = strchr(p, ':'); if (!p) return -1;
     p = strchr(p, '"'); if (!p) return -1;
     ++p;
-    const char *e = strchr(p, '"'); if (!e) return -1;
-    size_t n = (size_t)(e - p);
-    if (n >= out_len) n = out_len - 1;
-    memcpy(out, p, n);
+    size_t n = 0;
+    while (*p && *p != '"') {
+        char c = *p++;
+        if (c == '\\') {
+            if (*p == '"' || *p == '\\') {
+                c = *p++;
+            } else if (strncmp(p, "u00", 3) == 0 && p[3] && p[4]) {
+                unsigned int value;
+                int consumed = 0;
+                if (sscanf(p + 3, "%2x%n", &value, &consumed) == 1 &&
+                    consumed == 2 && value > 0 && value < 0x20) {
+                    c = (char)value;
+                    p += 5;
+                }
+            }
+        }
+        if (n + 1 < out_len) out[n++] = c;
+    }
     out[n] = '\0';
-    return 0;
+    return *p == '"' ? 0 : -1;
 }
 
 static int extract_u64(const char *buf, const char *key, uint64_t *out) {

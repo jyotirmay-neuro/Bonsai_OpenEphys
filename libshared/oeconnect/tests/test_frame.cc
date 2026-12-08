@@ -96,13 +96,13 @@ TEST(Hello, EmitRejectsUndersizedBuffer) {
     EXPECT_EQ(oec_hello_emit(small, sizeof(small), 0, 0), 0u);
 }
 
-TEST(Hello, MatchesGoldenCorpus) {
-    /* Canonical inputs match tests/golden/v1.0/hello.bin. Any drift between
-     * the emitter and the on-disk byte sequence is a wire-protocol break. */
+TEST(Hello, CanonicalV12Encoding) {
+    /* Current encoder snapshot; legacy v1.0 decoder coverage remains in the
+     * separate golden corpus tests. */
     const uint8_t expected[48] = {
         /* header (32 B) */
         0x4F, 0x45, 0x43, 0x31,             /* magic 'OEC1' LE = 0x3143454F */
-        0x01, 0x01,                         /* version_major, version_minor */
+        0x01, 0x02,                         /* version_major, version_minor */
         0x30, 0x00,                         /* stream_id 0x0030 */
         0x10, 0x00, 0x00, 0x00,             /* payload_len 16 */
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  /* sample_index */
@@ -111,7 +111,7 @@ TEST(Hello, MatchesGoldenCorpus) {
         0x00, 0x00,                         /* crc16 */
         /* body (16 B) */
         0x01, 0x00,                         /* protocol_major 1 */
-        0x01, 0x00,                         /* protocol_minor 1 */
+        0x02, 0x00,                         /* protocol_minor 2 */
         0x00, 0x00, 0x00, 0x01,             /* plugin_version 0x01000000 */
         0x00, 0x00, 0x01, 0x01,             /* lib_version 0x01010000 */
         0x00, 0x00, 0x00, 0x00              /* reserved */
@@ -140,16 +140,6 @@ TEST(Crc16, EmptyInputReturnsInit) {
 namespace {
 namespace fs = std::filesystem;
 
-/* Walk up from the current directory until tests/golden/v1.0/hello.bin is found. */
-fs::path FindCorpusDir() {
-    for (fs::path d = fs::current_path(); ; d = d.parent_path()) {
-        fs::path cand = d / "tests" / "golden" / "v1.0";
-        if (fs::exists(cand / "hello.bin")) return cand;
-        if (!d.has_parent_path() || d == d.parent_path()) break;
-    }
-    return {};
-}
-
 const std::map<std::string, uint16_t>& ExpectedStreams() {
     static const std::map<std::string, uint16_t> m = {
         {"raw_block.bin",   OEC_STREAM_RAW_BLOCK},
@@ -165,8 +155,7 @@ const std::map<std::string, uint16_t>& ExpectedStreams() {
 }  // namespace
 
 TEST(GoldenCorpus, EveryFrameDecodesAndValidates) {
-    fs::path dir = FindCorpusDir();
-    ASSERT_FALSE(dir.empty()) << "could not locate tests/golden/v1.0";
+    const fs::path dir = OEC_GOLDEN_DIR;
 
     for (const auto& [name, stream_id] : ExpectedStreams()) {
         fs::path path = dir / name;
@@ -182,5 +171,42 @@ TEST(GoldenCorpus, EveryFrameDecodesAndValidates) {
         EXPECT_EQ(oec_frame_validate(&h), OEC_OK) << name;
         EXPECT_EQ(h.stream_id, stream_id) << name;
         EXPECT_EQ(h.payload_len, bytes.size() - sizeof(oec_frame_header_t)) << name;
+    }
+}
+
+TEST(Crc16, SealedFrameRejectsCorruptionAndTruncation) {
+    uint8_t frame[40]{};
+    auto* header = reinterpret_cast<oec_frame_header_t*>(frame);
+    oec_frame_init(header, OEC_STREAM_TTL_EVENT, 4, 10, 20, 0);
+    std::memcpy(frame + sizeof(*header), "abcd", 4);
+    EXPECT_EQ(oec_frame_finalize(frame, sizeof(frame)), OEC_OK);
+    EXPECT_NE(header->crc16, 0);
+    EXPECT_EQ(oec_frame_validate_payload(frame, sizeof(frame)), OEC_OK);
+    frame[33] ^= 1;
+    EXPECT_EQ(oec_frame_validate_payload(frame, sizeof(frame)), OEC_E_PARSE);
+    EXPECT_EQ(oec_frame_validate_payload(frame, 35), OEC_E_FRAME_TOO_LARGE);
+    header->crc16 = 0;
+    EXPECT_EQ(oec_frame_validate_payload(frame, sizeof(frame)), OEC_OK);
+}
+
+TEST(Crc16, LookupMatchesBitwiseReferenceAcrossPayloadSizesAndAlignment) {
+    std::vector<uint8_t> data(65537);
+    uint32_t random = 0x12345678u;
+    for (auto& value : data) {
+        random = random * 1664525u + 1013904223u;
+        value = (uint8_t)(random >> 24);
+    }
+    for (size_t offset : {0u, 1u}) {
+        for (size_t length : {0u, 1u, 7u, 31u, 64u, 65u, 4096u, 65535u, 65536u}) {
+            uint16_t reference = 0xFFFFu;
+            for (size_t i = 0; i < length; ++i) {
+                reference ^= (uint16_t)data[offset + i] << 8;
+                for (int bit = 0; bit < 8; ++bit)
+                    reference = (reference & 0x8000u) ? (uint16_t)((reference << 1) ^ 0x1021u)
+                                                       : (uint16_t)(reference << 1);
+            }
+            EXPECT_EQ(oec_crc16(data.data() + offset, length), reference)
+                << "length=" << length << " offset=" << offset;
+        }
     }
 }

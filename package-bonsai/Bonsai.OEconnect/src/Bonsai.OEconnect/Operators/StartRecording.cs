@@ -3,16 +3,16 @@ using System.ComponentModel;
 using System.Reactive.Linq;
 using Bonsai;
 using Bonsai.OEconnect.Sessions;
+using Bonsai.OEconnect.Interop;
 
 namespace Bonsai.OEconnect.Operators;
 
 [Combinator]
 [Description(
     "Tells OpenEphys to start recording, once per element received, and passes the " +
-    "element through unchanged. A \"slow\" command: the plugin acknowledges " +
-    "immediately with PENDING and does the disk work on a worker thread, so the " +
-    "acquisition thread is never blocked. Recording starts on every Record Node in " +
-    "the OE signal chain.")]
+    "element through after terminal acknowledgement. The request runs on the GUI " +
+    "message thread and targets every Record Node. GUI recording mode can precede " +
+    "background writer readiness; acknowledgement does not certify file durability.")]
 [WorkflowElementCategory(ElementCategory.Sink)]
 public class StartRecording
 {
@@ -33,14 +33,10 @@ public class StartRecording
         "sets the prepend text. Leave empty to keep the OE GUI's naming settings.")]
     public string Prefix { get; set; } = string.Empty;
 
-    public IObservable<TSource> Process<TSource>(IObservable<TSource> source)
-    {
-        return Observable.Defer(() =>
-        {
-            var session = SessionRegistry.Acquire(Endpoint);
-            return source
-                .Do(_x => CmdSender.SendStartRecord(session.Transport, Directory, Prefix, out _))
-                .Finally(() => SessionRegistry.Release(Endpoint, session));
-        });
-    }
+    [Description("Maximum time to wait for the command to complete.")]
+    public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    public IObservable<TSource> Process<TSource>(IObservable<TSource> source) =>
+        CommandOperator.Send(source, Endpoint, OecCmds.StartRecord,
+                             () => CmdSender.StartRecordArguments(Directory, Prefix), Timeout);
 }

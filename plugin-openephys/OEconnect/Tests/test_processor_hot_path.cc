@@ -1,4 +1,9 @@
 #include <gtest/gtest.h>
+#include "Util/ChannelSelection.h"
+#include "Util/SampleConversion.h"
+#include <limits>
+#include "Boards/EventBusTtlAdapter.h"
+#include "Util/PulseScheduler.h"
 #include <cstring>
 #include <vector>
 
@@ -11,6 +16,7 @@
 
 #include "OEconnectProcessor.h"
 #include "Transport/ShmemTransport.h"
+#include "Transport/Frame.h"
 #include "Boards/FileReaderAdapter.h"
 #include "Util/SlowCmdWorker.h"   /* full SlowCmdRequest; the processor only fwd-declares it */
 
@@ -125,113 +131,45 @@ TEST(HotPath, StreamLabelChoosesStreamIdAndEmitsExactlyOneFrame) {
     oec_shm_unlink(name.c_str());
 }
 
-/* Spec §4.3: a frame too large for one slot spans consecutive slots with
- * BIT_CONTINUATION on the header, and reassembles byte-for-byte. */
-TEST(HotPath, OversizedBlockSpansSlotsWithContinuationFlag) {
+TEST(HotPath, OversizedContinuousBlockIsSplitWithoutLosingSamples) {
     ShmemTransport t;
-    std::string name = uniq() + ".continue";
+    const auto name = uniq() + ".chunks";
     ASSERT_TRUE(t.start(name));
-
-    FileReaderAdapter board("ttl_out_log.csv");
-    AckOutbox outbox(64);
-
     ProcessorConfig cfg;
-    /* 1024 ch x 64 samp x 2 B = 128 KiB payload -> 3 x 64 KiB slots. */
-    cfg.num_channels = 1024;
-    cfg.block_size   = 64;
     cfg.enable_continuous = true;
-    cfg.enable_spikes = cfg.enable_ttl = false;
-
-    std::vector<int16_t> input((size_t)cfg.num_channels * cfg.block_size);
-    for (size_t i = 0; i < input.size(); ++i) input[i] = (int16_t)(i & 0x7FFF);
-
-    processBlock(input.data(), 0, cfg, t, board, outbox);
-    EXPECT_EQ(t.totalDropped(), 0u) << "a spannable frame must not be dropped";
-
+    constexpr uint16_t channels = 1536;
+    constexpr uint16_t samples = 1024;
+    std::vector<int16_t> input((size_t)channels * samples);
+    for (size_t i = 0; i < input.size(); ++i) input[i] = (int16_t)(i % 30001);
+    writeContinuousBlock(t, cfg, input.data(), channels, samples, 700, 2);
+    EXPECT_EQ(t.totalDropped(), 0u);
     oec_shm_t* h = nullptr; void* mapped = nullptr; size_t msz = 0;
     ASSERT_EQ(oec_shm_open(name.c_str(), 0, &h, &mapped, &msz), OEC_OK);
     oec_ringbuf_t* rb = nullptr;
     ASSERT_EQ(oec_ringbuf_attach(mapped, OEC_RING_DATA, &rb), OEC_OK);
-
-    uint32_t slot_sz = 0;
-    const void* first = oec_ringbuf_peek(rb, &slot_sz);
-    ASSERT_NE(first, nullptr);
-    const auto* fh = (const oec_frame_header_t*)first;
-    EXPECT_EQ(fh->stream_id, OEC_STREAM_RAW_BLOCK);
-    EXPECT_TRUE(fh->flags & OEC_FLAG_CONTINUATION) << "multi-slot frame must set CONTINUATION";
-
-    const size_t total = sizeof(oec_frame_header_t) + fh->payload_len;
-    const uint64_t slots = (total + slot_sz - 1) / slot_sz;
-    EXPECT_EQ(slots, 3u);
-    ASSERT_GE(oec_ringbuf_available(rb), slots) << "all slots of a span must be published";
-
-    /* Reassemble exactly as the consumer does, and compare against the source. */
-    std::vector<uint8_t> frame(total);
-    size_t copied = 0;
-    for (uint64_t i = 0; i < slots; ++i) {
-        uint32_t sz = 0;
-        const void* s = oec_ringbuf_peek_at(rb, i, &sz);
-        ASSERT_NE(s, nullptr);
-        const size_t chunk = (total - copied < sz) ? total - copied : sz;
-        std::memcpy(frame.data() + copied, s, chunk);
-        copied += chunk;
+    uint32_t offset = 0;
+    while (offset < samples) {
+        uint32_t size = 0;
+        const auto* frame = (const uint8_t*)oec_ringbuf_peek(rb, &size);
+        ASSERT_NE(frame, nullptr);
+        const auto* header = (const oec_frame_header_t*)frame;
+        EXPECT_EQ(header->stream_id, OEC_STREAM_RAW_BLOCK);
+        EXPECT_EQ(header->sample_index, 700u + offset);
+        EXPECT_EQ(header->flags & OEC_FLAG_CONTINUATION, 0);
+        const auto* block = (const oec_block_subheader_t*)(frame + sizeof(*header));
+        ASSERT_GT(block->n_samples, 0);
+        ASSERT_LE(offset + block->n_samples, samples);
+        EXPECT_EQ(block->source_id, 2);
+        EXPECT_EQ(block->n_channels, channels);
+        const auto* data = (const int16_t*)(frame + sizeof(*header) + sizeof(*block));
+        for (uint16_t channel = 0; channel < channels; ++channel)
+            EXPECT_EQ(std::memcmp(data + (size_t)channel * block->n_samples,
+                                 input.data() + (size_t)channel * samples + offset,
+                                 block->n_samples * sizeof(int16_t)), 0);
+        offset += block->n_samples;
+        oec_ringbuf_consume(rb);
     }
-    ASSERT_EQ(copied, total);
-
-    const auto* sh = (const oec_block_subheader_t*)(frame.data() + sizeof(oec_frame_header_t));
-    EXPECT_EQ(sh->n_channels, 1024);
-    EXPECT_EQ(sh->n_samples, 64);
-    const int16_t* got = (const int16_t*)(frame.data() + sizeof(oec_frame_header_t) + sizeof(*sh));
-    EXPECT_EQ(std::memcmp(got, input.data(), input.size() * sizeof(int16_t)), 0)
-        << "payload must survive the split byte-for-byte";
-
-    oec_ringbuf_consume_n(rb, slots);
-    uint32_t sz = 0;
-    EXPECT_EQ(oec_ringbuf_peek(rb, &sz), nullptr) << "the span is exactly `slots` slots";
-
-    oec_ringbuf_detach(rb);
-    oec_shm_close(h);
-    t.stop();
-    oec_shm_unlink(name.c_str());
-}
-
-/* Beyond the 4-slot span the producer gives up: counted as a drop, and reported
- * with ERROR(FRAME_TOO_LARGE) rather than vanishing. */
-TEST(HotPath, FrameBeyondContinuationSpanIsReportedTooLarge) {
-    ShmemTransport t;
-    std::string name = uniq() + ".toolarge";
-    ASSERT_TRUE(t.start(name));
-
-    FileReaderAdapter board("ttl_out_log.csv");
-    AckOutbox outbox(64);
-
-    ProcessorConfig cfg;
-    /* 1024 ch x 160 samp x 2 B = 320 KiB -> 6 slots at 64 KiB, over the 4-slot cap. */
-    cfg.num_channels = 1024;
-    cfg.block_size   = 160;
-    cfg.enable_continuous = true;
-    cfg.enable_spikes = cfg.enable_ttl = false;
-
-    std::vector<int16_t> input((size_t)cfg.num_channels * cfg.block_size, 0);
-    ASSERT_EQ(t.totalDropped(), 0u);
-    processBlock(input.data(), 0, cfg, t, board, outbox);
-    EXPECT_EQ(t.totalDropped(), 1u);
-
-    oec_shm_t* h = nullptr; void* mapped = nullptr; size_t msz = 0;
-    ASSERT_EQ(oec_shm_open(name.c_str(), 0, &h, &mapped, &msz), OEC_OK);
-    oec_ringbuf_t* rb = nullptr;
-    ASSERT_EQ(oec_ringbuf_attach(mapped, OEC_RING_DATA, &rb), OEC_OK);
-
-    /* The only published frame is the ERROR explaining why. */
-    uint32_t sz = 0;
-    const void* f = oec_ringbuf_peek(rb, &sz);
-    ASSERT_NE(f, nullptr);
-    const auto* fh = (const oec_frame_header_t*)f;
-    EXPECT_EQ(fh->stream_id, OEC_STREAM_ERROR);
-    uint16_t code = 0;
-    std::memcpy(&code, (const uint8_t*)f + sizeof(*fh), 2);
-    EXPECT_EQ(code, OEC_ERR_FRAME_TOO_LARGE);
-
+    EXPECT_EQ(oec_ringbuf_available(rb), 0u);
     oec_ringbuf_detach(rb);
     oec_shm_close(h);
     t.stop();
@@ -320,7 +258,7 @@ TEST(HotPath, LargerSlotSizeAdmitsABlockThatTheDefaultRejects) {
         uint32_t sz = 0;
         const void* f = oec_ringbuf_peek(rb, &sz);
         ASSERT_NE(f, nullptr);
-        EXPECT_TRUE(((const oec_frame_header_t*)f)->flags & OEC_FLAG_CONTINUATION);
+        EXPECT_FALSE(((const oec_frame_header_t*)f)->flags & OEC_FLAG_CONTINUATION);
         oec_ringbuf_detach(rb);
         oec_shm_close(h);
 
@@ -382,14 +320,15 @@ TEST(HotPath, RingFullEvictionIsCountedAsDropped) {
     uint32_t cap = 0;
     /* Default geometry is 256 slots: fill it, then overflow by three. */
     for (int i = 0; i < OEC_DEFAULT_SLOT_COUNT; ++i) {
-        ASSERT_NE(t.acquireDataSlot(&cap, /*dropOldest=*/true), nullptr);
-        t.publishData(64);
+        auto* frame = t.acquireDataSlot(&cap, /*dropOldest=*/true);
+        ASSERT_NE(frame, nullptr);
+        const auto bytes = FrameWriter::write(frame, cap, OEC_STREAM_TTL_EVENT, 0, 0, 0, nullptr, 0);
+        t.publishData((uint32_t)bytes);
     }
     EXPECT_EQ(t.totalDropped(), 0u) << "filling the ring exactly is not a drop";
 
     for (int i = 1; i <= 3; ++i) {
-        ASSERT_NE(t.acquireDataSlot(&cap, /*dropOldest=*/true), nullptr);
-        t.publishData(64);
+        ASSERT_EQ(t.acquireDataSlot(&cap, /*dropOldest=*/true), nullptr);
         EXPECT_EQ(t.totalDropped(), (uint64_t)i);
     }
 
@@ -911,4 +850,60 @@ TEST(HotPath, SetTtlInvokesSyncMarkerCallback) {
 
     t.stop();
     oec_shm_unlink(name.c_str());
+}
+
+TEST(PulseScheduler, DirectPulseRecordsBothEdgesAndUsesBoardLineNumber) {
+    struct Emitter : oec::plugin::ITtlEventEmitter {
+        std::vector<bool> states;
+        int line = 0;
+        int width = 0;
+        void emitTtlEdge(int, int, bool state) override { states.push_back(state); }
+        void sendBoardTrigger(int value, int duration) override { line = value; width = duration; }
+    } emitter;
+    oec::plugin::EventBusTtlAdapter board(&emitter, "test");
+    board.setDirectTrigger(true);
+    board.setBlockStartSample(500);
+    oec::plugin::PulseScheduler scheduler;
+    scheduler.arm(board, 0, true, 10000, 500, 30000, {});
+    ASSERT_EQ(emitter.states.size(), 1u);
+    EXPECT_EQ(emitter.line, 1);
+    EXPECT_EQ(emitter.width, 10);
+    scheduler.serviceDue(500, 1024, board, {});
+    ASSERT_EQ(emitter.states.size(), 2u);
+    EXPECT_FALSE(emitter.states.back());
+    EXPECT_TRUE(scheduler.empty());
+    EXPECT_FALSE(board.triggerPulse(0, 9999));
+    EXPECT_FALSE(board.triggerPulse(0, 5000001));
+}
+
+TEST(ChannelSelection, RangesOrderingAndValidation) {
+    EXPECT_EQ(oec::plugin::selectChannels("3, 1-2, 2, 30", 5), (std::vector<int>{3, 1, 2}));
+    EXPECT_EQ(oec::plugin::selectChannels("", 3), (std::vector<int>{0, 1, 2}));
+    EXPECT_EQ(oec::plugin::selectChannels(" *  ", 3), (std::vector<int>{0, 1, 2}));
+    EXPECT_THROW(oec::plugin::selectChannels("*,1", 3), std::invalid_argument);
+    EXPECT_TRUE(oec::plugin::selectChannels("9-20", 3).empty());
+    EXPECT_THROW(oec::plugin::selectChannels("5-2", 8), std::invalid_argument);
+    EXPECT_THROW(oec::plugin::selectChannels("-1", 8), std::invalid_argument);
+    EXPECT_THROW(oec::plugin::selectChannels("1,", 8), std::invalid_argument);
+    EXPECT_THROW(oec::plugin::selectChannels("65536", 8), std::invalid_argument);
+}
+
+TEST(SampleConversion, CalibrationRoundTripRecoversEveryInt16AdcCount) {
+    for (float scale : {0.195f, 0.1f, 2.34375f}) {
+        const float inverse = 1.0f / scale;
+        for (int value = -32768; value <= 32767; ++value) {
+            const float physical = (float)value * scale;
+            EXPECT_EQ(oec::plugin::quantizeAdcCount(physical * inverse), value)
+                << "bitVolts=" << scale;
+        }
+    }
+}
+
+TEST(SampleConversion, SaturationNonfiniteAndFractionalValuesAreDefined) {
+    EXPECT_EQ(oec::plugin::quantizeAdcCount(0.5f), 1);
+    EXPECT_EQ(oec::plugin::quantizeAdcCount(-0.5f), -1);
+    EXPECT_EQ(oec::plugin::quantizeAdcCount(1e9f), 32767);
+    EXPECT_EQ(oec::plugin::quantizeAdcCount(-1e9f), -32768);
+    EXPECT_EQ(oec::plugin::quantizeAdcCount(std::numeric_limits<float>::quiet_NaN()), 0);
+    EXPECT_EQ(oec::plugin::quantizeAdcCount(std::numeric_limits<float>::infinity()), 0);
 }

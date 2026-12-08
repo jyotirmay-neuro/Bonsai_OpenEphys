@@ -1,7 +1,8 @@
-3309f47e71f76fbc773173bbbf75684364f301274756d812525947d2336ae722  libshared/oeconnect/include/oeconnect/frame.h          v1.1
-76cac4d7ccb16b10b6168e608b0fd6866aaac880c5404e8856bad99328ac04fb  libshared/oeconnect/include/oeconnect/ringbuf.h        v1.0
-7f2d9ed6ee2cb14e6c178c7660c190f544b6175c633e7577815e3d718ae457ee  libshared/oeconnect/include/oeconnect/shm.h            v1.0
-b90b39968480124ac4cf06f56a697a47b7db633cba34ddf9555035344818f410  libshared/oeconnect/include/oeconnect/drift.h          v1.0
-efcf8a42888e8b029b57f8fd8bc76eba8d7d7ba2a5bb052fbb345982fd235c00  libshared/oeconnect/include/oeconnect/sidecar.h        v1.0
-c120aa077fd20f158b3916763d0d07813ba19ffae75654a31e22c919e9f639a2  libshared/oeconnect/include/oeconnect/hello.h          v1.1
-721f579e858f1c28e42a9a9875a654749750d45fd06e0b9deed5dd45fb4df637  libshared/oeconnect/include/oeconnect/version.h        v1.1
+fede0dd4e2ff206ad3f96a1c6f81a3f5e7dc2200432bd5d7fdc8ef9336c1c1b5  libshared/oeconnect/include/oeconnect/frame.h  v1.2
+161c40287d6b941df3ec24582c79e3a811a73d5ee1cb501fa25a02e795a1b793  libshared/oeconnect/include/oeconnect/ringbuf.h  v1.2
+7f2d9ed6ee2cb14e6c178c7660c190f544b6175c633e7577815e3d718ae457ee  libshared/oeconnect/include/oeconnect/shm.h  v1.2
+b90b39968480124ac4cf06f56a697a47b7db633cba34ddf9555035344818f410  libshared/oeconnect/include/oeconnect/drift.h  v1.2
+efcf8a42888e8b029b57f8fd8bc76eba8d7d7ba2a5bb052fbb345982fd235c00  libshared/oeconnect/include/oeconnect/sidecar.h  v1.2
+c120aa077fd20f158b3916763d0d07813ba19ffae75654a31e22c919e9f639a2  libshared/oeconnect/include/oeconnect/hello.h  v1.2
+5c10c3e213d8f36007733b6060b844c95cb6de5bf67d2633cf6210abf516f7d9  libshared/oeconnect/include/oeconnect/version.h  v1.2
+70fbfd7c9838430816f42d5eec87ec570c72a9a2998c696b36f4000af16aa0b1  libshared/oeconnect/include/oeconnect/wakeup.h  v1.2

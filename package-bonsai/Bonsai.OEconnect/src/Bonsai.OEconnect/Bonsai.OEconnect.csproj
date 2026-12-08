@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net472;net6.0</TargetFrameworks>
+    <!-- Bonsai.Dsp ships Framework assets. Modern targets use the
+         compatibility fallback exercised by the managed suite. -->
+    <NoWarn>$(NoWarn);NU1701</NoWarn>
+    <TargetFrameworks>net472;net8.0;net10.0</TargetFrameworks>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>Bonsai.OEconnect</RootNamespace>
     <AssemblyName>Bonsai.OEconnect</AssemblyName>
@@ -14,53 +17,32 @@
          package installs and resolves, but no operators appear in the toolbox. -->
     <PackageTags>Bonsai Rx OpenEphys neuroscience ephys closed-loop</PackageTags>
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <IncludeBuildOutput>true</IncludeBuildOutput>
-    <!-- Bonsai.Dsp 2.8 only ships net4x; the net6 build pulls it via NU1701 fallback. -->
-    <NoWarn>$(NoWarn);NU1701</NoWarn>
+
   </PropertyGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Bonsai.OEconnect.Tests" />
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers"
-                      Version="3.3.4" PrivateAssets="all" />
+                      Version="5.6.0" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Bonsai.Core" Version="2.9.0" />
-    <PackageReference Include="Bonsai.Dsp" Version="2.8.0" />
-    <PackageReference Include="NetMQ" Version="4.0.4.2" />
-    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+    <PackageReference Include="Bonsai.Core" Version="2.9.3" />
+    <PackageReference Include="Bonsai.Dsp" Version="2.9.3" />
+    <PackageReference Include="NetMQ" Version="4.0.4.5" />
+    <PackageReference Include="System.Text.Json" Version="10.0.15" />
     <!-- net472 polyfills. Floors raised to satisfy NetMQ 4.0.4.2's transitive
          System.Collections.Immutable 10.0.7 -> System.Memory (>= 4.6.3). -->
     <PackageReference Include="System.Memory" Version="4.6.3" Condition="'$(TargetFramework)' == 'net472'" />
     <PackageReference Include="System.Buffers" Version="4.6.1" Condition="'$(TargetFramework)' == 'net472'" />
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- Native runtimes. Windows cmake outputs <BuildDir>/Release/oeconnect.dll
-         (no 'lib' prefix); POSIX outputs liboeconnect.so / .dylib at the root
-         build dir. -->
-    <None Include="..\..\..\..\libshared\oeconnect\build\Release\oeconnect.dll"
-          Pack="true"
-          PackagePath="runtimes/win-x64/native/oeconnect.dll"
-          CopyToOutputDirectory="PreserveNewest"
-          Visible="false"
-          Condition="Exists('..\..\..\..\libshared\oeconnect\build\Release\oeconnect.dll')" />
-    <None Include="..\..\..\..\libshared\oeconnect\build\liboeconnect.so"
-          Pack="true"
-          PackagePath="runtimes/linux-x64/native/liboeconnect.so"
-          CopyToOutputDirectory="PreserveNewest"
-          Visible="false"
-          Condition="Exists('..\..\..\..\libshared\oeconnect\build\liboeconnect.so')" />
-    <None Include="..\..\..\..\libshared\oeconnect\build\liboeconnect.dylib"
-          Pack="true"
-          PackagePath="runtimes/osx-x64/native/liboeconnect.dylib"
-          CopyToOutputDirectory="PreserveNewest"
-          Visible="false"
-          Condition="Exists('..\..\..\..\libshared\oeconnect\build\liboeconnect.dylib')" />
-  </ItemGroup>
+  <Import Project="../../../../ci/NativeAssets.targets" />
 
 </Project>

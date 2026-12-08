@@ -10,7 +10,7 @@ using Bonsai.OEconnect.Transport;
 
 namespace Bonsai.OEconnect.Sessions;
 
-public sealed class Session : IDisposable
+public sealed partial class Session : IDisposable
 {
     private readonly object _lock = new();
     private int _refCount;
@@ -48,7 +48,6 @@ public sealed class Session : IDisposable
 
     private bool _versionMismatchRaised;
     private bool _badMagicLogged;
-    private bool _connectionLostRaised;
 
     /// <summary>Times the drift window was reset for divergence (spec §2.5).</summary>
     public long DriftResetCount;
@@ -82,11 +81,7 @@ public sealed class Session : IDisposable
 
     private void OnTransportConnectionLost(object? sender, string reason)
     {
-        if (_connectionLostRaised) return;
-        _connectionLostRaised = true;
-        RawSubject.OnError(new OpenEphysConnectionException(
-            Transport.Name, Endpoint, Interlocked.Read(ref DropCount),
-            $"OEconnect transport lost: {reason}"));
+        Interlocked.CompareExchange(ref _transportFailure, reason, null);
     }
 
     public void AddRef() => Interlocked.Increment(ref _refCount);
@@ -106,12 +101,24 @@ public sealed class Session : IDisposable
 
     private unsafe void ReaderLoop(CancellationToken ct)
     {
-        /* Adaptive spin: keep sub-millisecond wake latency for the RT data path
-         * without the ~15 ms Win32 timer quantum that Thread.Sleep(1) incurs.
-         * (A named data-event wakeup, spec §4.4, is the further power optimisation.) */
+        /* Briefly spin, then wait on a cross-process notification when available.
+         * The bounded wait also services partial batches and legacy producers. */
         int idle = 0;
+        long nextHeartbeatCheck = 0;
+        try {
         while (!ct.IsCancellationRequested)
         {
+            var failure = Volatile.Read(ref _transportFailure);
+            if (failure != null)
+                throw new OpenEphysConnectionException(Transport.Name, Endpoint, DropCount, failure);
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (now >= nextHeartbeatCheck)
+            {
+                nextHeartbeatCheck = now + System.Diagnostics.Stopwatch.Frequency / 10;
+                if (!SessionRegistry.IsProducerAlive(Transport))
+                    throw new OpenEphysConnectionException(Transport.Name, Endpoint, DropCount,
+                        "Producer heartbeat stopped; the shared-memory session is no longer live");
+            }
             CheckV10Fallback();
             DrainAcks();
 
@@ -119,7 +126,8 @@ public sealed class Session : IDisposable
             if (span.IsEmpty)
             {
                 if (++idle < 2000) Thread.SpinWait(64);
-                else Thread.Yield();
+                else if (Transport is IWaitableTransportClient waitable) waitable.WaitForData(10);
+                else Thread.Sleep(1);
                 continue;
             }
             idle = 0;
@@ -132,7 +140,7 @@ public sealed class Session : IDisposable
                 /* Spec §2.6: check magic and version_major before trusting any
                  * field. A wrong major means the layout may differ, so nothing
                  * below it can be parsed safely. */
-                var valid = NativeMethods.FrameValidate(in h);
+                var valid = FrameIntegrity.Validate(span);
                 if (valid != OecStatus.Ok)
                 {
                     HandleInvalidFrame(valid);
@@ -141,32 +149,48 @@ public sealed class Session : IDisposable
                 }
 
                 Interlocked.Increment(ref FrameCount);
+                int frameLength = sizeof(OecFrameHeader) + (int)h.PayloadLen;
 
                 switch (h.StreamId)
                 {
                     case OecStreams.RawBlock:
                     case OecStreams.FilteredBlock:
-                        DispatchBlock(h, p, span.Length, h.StreamId == OecStreams.RawBlock);
+                        DispatchBlock(h, p, frameLength, h.StreamId == OecStreams.RawBlock);
                         break;
                     case OecStreams.TtlEvent:
-                        DispatchTtl(h, p, span.Length);
+                        DispatchTtl(h, p, frameLength);
                         break;
                     case OecStreams.Spike:
-                        DispatchSpike(h, p, span.Length);
+                        DispatchSpike(h, p, frameLength);
                         break;
                     case OecStreams.Sync:
-                        DispatchSync(h, p, span.Length);
+                        DispatchSync(h, p, frameLength);
+                        break;
+                    case OecStreams.ChannelMeta:
+                        DispatchMetadata(new ReadOnlySpan<byte>(p + sizeof(OecFrameHeader), (int)h.PayloadLen));
+                        break;
+                    case OecStreams.StreamClock:
+                        DispatchClock(h, new ReadOnlySpan<byte>(p + sizeof(OecFrameHeader), (int)h.PayloadLen));
+                        break;
+                    case OecStreams.State:
+                        DispatchState(new ReadOnlySpan<byte>(p + sizeof(OecFrameHeader), (int)h.PayloadLen));
                         break;
                     case OecStreams.Hello:
-                        DispatchHello(p, span.Length);
+                        DispatchHello(p, frameLength);
                         break;
                     case OecStreams.Error:
-                        DispatchError(h, p, span.Length);
+                        DispatchError(h, p, frameLength);
                         break;
                 }
                 if ((h.Flags & OecFlags.LostData) != 0) Interlocked.Increment(ref DropCount);
             }
             Transport.ConsumeData();
+        }
+        } catch (Exception error) {
+            Interlocked.Exchange(ref _disposed, 1);
+            FailObservers(error);
+        } finally {
+            if (Volatile.Read(ref _disposed) != 0) CleanupResources();
         }
     }
 
@@ -177,14 +201,22 @@ public sealed class Session : IDisposable
         {
             var span = Transport.PeekAck();
             if (span.IsEmpty) return;
-            if (span.Length >= sizeof(OecFrameHeader) + 6)
+            if (span.Length >= sizeof(OecFrameHeader) + 6 &&
+                FrameIntegrity.Validate(span) == OecStatus.Ok)
             {
                 fixed (byte* p = span)
                 {
+                    var header = *(OecFrameHeader*)p;
+                    if (header.StreamId != OecStreams.Ack || header.PayloadLen < 6) {
+                        Interlocked.Increment(ref InvalidFrameCount);
+                        Transport.ConsumeAck();
+                        continue;
+                    }
                     byte* body = p + sizeof(OecFrameHeader);
                     uint cookie = *(uint*)(body + 0);
                     ushort status = *(ushort*)(body + 4);
-                    if (_pendingAcks.TryRemove(cookie, out var tcs))
+                    if (status != (ushort)OecAckStatus.Pending &&
+                        _pendingAcks.TryRemove(cookie, out var tcs))
                         tcs.TrySetResult(status);
                 }
             }
@@ -246,6 +278,7 @@ public sealed class Session : IDisposable
         /* Feed the drift regression from SYNC only (~1 Hz), matching the
          * 60-point / 60-second window; skip zero/degenerate stamps so HELLO or
          * ERROR frames can never poison the fit. */
+        lock (_clockLock)
         if (h.HostQpcTicks != 0)
         {
             NativeMethods.DriftAdd(_drift, h.SampleIndex, h.HostQpcTicks);
@@ -287,7 +320,8 @@ public sealed class Session : IDisposable
         if (status == OecStatus.EVersionMismatch && !_versionMismatchRaised)
         {
             _versionMismatchRaised = true;
-            RawSubject.OnError(new OpenEphysConnectionException(
+            _cts?.Cancel();
+            FailObservers(new OpenEphysConnectionException(
                 Transport.Name, Endpoint, Interlocked.Read(ref DropCount),
                 $"PROTOCOL_VERSION_MISMATCH: the OEconnect plugin emits frame " +
                 $"version_major != {OecProtocol.VersionMajor}. Rebuild the plugin " +
@@ -321,7 +355,7 @@ public sealed class Session : IDisposable
         Trace.WriteLine($"[OEconnect] ERROR frame code={code}: {message}");
         StatusSubject.OnNext(new SessionStatus
         {
-            IsConnected = Transport.IsConnected,
+            IsConnected = Transport.IsConnected && SessionRegistry.IsProducerAlive(Transport),
             Transport = Transport.Name,
             FrameCount = Interlocked.Read(ref FrameCount),
             DropCount = Interlocked.Read(ref DropCount),
@@ -341,7 +375,7 @@ public sealed class Session : IDisposable
         Negotiated      = true;
         if (RemoteMajor != 1)
         {
-            RawSubject.OnError(new OpenEphysConnectionException(
+            FailObservers(new OpenEphysConnectionException(
                 Transport.Name, Endpoint, 0,
                 $"OE plugin emits protocol v{RemoteMajor}.{RemoteMinor}; " +
                 "this Bonsai package requires v1.x."));
@@ -386,8 +420,13 @@ public sealed class Session : IDisposable
                                   dst, needBytes, needBytes);
             }
         }
+        var descriptors = Volatile.Read(ref _descriptors);
+        var channels = Array.Find(descriptors, d => d.SourceId == sh.SourceId)?.Channels;
         var block = new RawBlock(h.SampleIndex, h.HostQpcTicks, h.StreamId,
-                                 sh.NumChannels, sh.NumSamples, samples, sh.SourceId);
+                                 sh.NumChannels, sh.NumSamples, samples, sh.SourceId,
+                                 channels ?? Array.Empty<ChannelInfo>(), sh.Reserved);
+        if (TrySampleToHostTime(sh.SourceId, sh.Reserved, h.SampleIndex, out var sampleTime))
+            Volatile.Write(ref _estimatedLagMs, (DateTimeOffset.UtcNow - sampleTime).TotalMilliseconds);
         (raw ? RawSubject : FilteredSubject).OnNext(block);
     }
 
@@ -466,8 +505,10 @@ public sealed class Session : IDisposable
             $"{DriftDivergenceThresholdMicros} us); window reset");
     }
 
-    public ulong PredictQpc(ulong sampleIndex)
-        => NativeMethods.DriftPredictQpc(_drift, sampleIndex);
+    public ulong PredictQpc(ulong sampleIndex) {
+        lock (_clockLock) return Volatile.Read(ref _resourcesDisposed) != 0
+            ? 0 : NativeMethods.DriftPredictQpc(_drift, sampleIndex);
+    }
 
     /// <summary>
     /// Map an FPGA sample index to host wall-clock time using the drift fit
@@ -477,10 +518,11 @@ public sealed class Session : IDisposable
     internal bool TrySampleToHostTime(ulong sampleIndex, out DateTimeOffset time)
     {
         time = default;
-        ulong qpc = NativeMethods.DriftPredictQpc(_drift, sampleIndex);
-        if (qpc == 0) return false;
         lock (_clockLock)
         {
+            if (Volatile.Read(ref _resourcesDisposed) != 0) return false;
+            ulong qpc = NativeMethods.DriftPredictQpc(_drift, sampleIndex);
+            if (qpc == 0) return false;
             if (!_haveAnchor || _qpcFreq == 0) return false;
             /* Signed delta: samples may predict before or after the anchor. */
             double deltaSec = ((double)qpc - _qpcAnchor) / _qpcFreq;
@@ -489,20 +531,51 @@ public sealed class Session : IDisposable
         }
     }
 
+    private void FailObservers(Exception error)
+    {
+        RawSubject.OnError(error);
+        FilteredSubject.OnError(error);
+        SpikeSubject.OnError(error);
+        TtlSubject.OnError(error);
+        SyncSubject.OnError(error);
+        StatusSubject.OnError(error);
+        MetadataSubject.OnError(error);
+        RecordingSubject.OnError(error);
+        ClockSubject.OnError(error);
+    }
+
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _cts?.Cancel();
-        _reader?.Join(500);
+        if (_reader == Thread.CurrentThread) return;
+        // A blocked user observer must not cause the transport to be freed while
+        // its callback still owns a frame. The reader will release it in finally.
+        if (_reader != null && !_reader.Join(1000)) return;
+        CleanupResources();
+    }
+
+    private void CleanupResources()
+    {
+        if (Interlocked.Exchange(ref _resourcesDisposed, 1) != 0) return;
         Transport.ConnectionLost -= OnTransportConnectionLost;
-        foreach (var kv in _pendingAcks) kv.Value.TrySetCanceled();
+        foreach (var pending in _pendingAcks.Values) pending.TrySetCanceled();
         _pendingAcks.Clear();
         Transport.Dispose();
-        NativeMethods.DriftDestroy(_drift);
+        lock (_clockLock) {
+            NativeMethods.DriftDestroy(_drift);
+            foreach (var fit in _clockFits.Values) NativeMethods.DriftDestroy(fit.Native);
+            _clockFits.Clear();
+        }
         RawSubject.OnCompleted();
         FilteredSubject.OnCompleted();
         SpikeSubject.OnCompleted();
         TtlSubject.OnCompleted();
         SyncSubject.OnCompleted();
         StatusSubject.OnCompleted();
+        MetadataSubject.OnCompleted();
+        RecordingSubject.OnCompleted();
+        ClockSubject.OnCompleted();
+        _cts?.Dispose();
     }
 }

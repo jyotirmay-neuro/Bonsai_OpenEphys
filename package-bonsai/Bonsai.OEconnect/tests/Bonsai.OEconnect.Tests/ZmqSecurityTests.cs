@@ -30,7 +30,7 @@ public class ZmqSecurityTests : IDisposable
 
     [Theory]
     [InlineData("tcp://127.0.0.1:5557")]
-    [InlineData("tcp://localhost:5557")]
+    [InlineData("tcp://[::1]:5557")]
     [InlineData("ipc:///tmp/oeconnect.data")]
     [InlineData("inproc://oeconnect")]
     public void LoopbackEndpointsAreRecognised(string endpoint)
@@ -40,6 +40,9 @@ public class ZmqSecurityTests : IDisposable
     [InlineData("tcp://192.168.1.10:5557")]
     [InlineData("tcp://0.0.0.0:5557")]
     [InlineData("tcp://example.org:5557")]
+    [InlineData("tcp://[fe80::1]:5557")]
+    [InlineData("tcp://127.0.0.1.example.org:5557")]
+    [InlineData("tcp://localhost.example.org:5557")]
     public void RoutableEndpointsAreNotLoopback(string endpoint)
         => Assert.False(ZmqSecurity.IsLoopback(endpoint));
 
@@ -59,14 +62,12 @@ public class ZmqSecurityTests : IDisposable
     }
 
     [Fact]
-    public void NonLoopbackWithServerKeyGeneratesEphemeralClientIdentity()
+    public void NonLoopbackRequiresConfiguredClientIdentity()
     {
         Environment.SetEnvironmentVariable(ServerPublicVar, ServerPublic);
-        var cfg = ZmqSecurity.Resolve("tcp://192.168.1.10:5557", "tcp://192.168.1.10:5558");
-
-        Assert.NotNull(cfg);
-        Assert.Equal(32, cfg!.ServerPublicKey.Length);
-        Assert.NotNull(cfg.ClientCertificate);
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            ZmqSecurity.Resolve("tcp://192.168.1.10:5557", "tcp://192.168.1.10:5558"));
+        Assert.Contains(ClientSecretVar, error.Message);
     }
 
     [Fact]

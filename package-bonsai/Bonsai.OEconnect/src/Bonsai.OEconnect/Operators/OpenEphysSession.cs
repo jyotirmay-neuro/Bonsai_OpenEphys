@@ -25,12 +25,17 @@ public class OpenEphysSession : SessionSource<SessionStatus>
                 {
                     IsConnected = session.Transport.IsConnected,
                     Transport = session.Transport.Name,
-                    BoardName = "-",
+                    BoardName = session.Recording?.BoardName ?? "-",
+                    HasRecordingState = session.Recording != null,
+                    IsAcquiring = session.Recording?.IsAcquiring ?? false,
+                    IsRecording = session.Recording?.IsRecording ?? false,
+                    RecordingDirectory = session.Recording?.ParentDirectory ?? "",
+                    RecordingPrefix = session.Recording?.Prefix ?? "",
                     FrameCount = Interlocked.Read(ref session.FrameCount),
                     DropCount  = Interlocked.Read(ref session.DropCount),
                     InvalidFrameCount = Interlocked.Read(ref session.InvalidFrameCount),
                     DriftResetCount   = Interlocked.Read(ref session.DriftResetCount),
-                    EstimatedLagMs = 0.0
+                    EstimatedLagMs = session.EstimatedLagMs
                 }));
     }
 }

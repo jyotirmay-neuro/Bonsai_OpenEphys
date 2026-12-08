@@ -15,8 +15,7 @@ namespace Bonsai.OEconnect.Transport;
 ///
 ///   OEC_ZMQ_CURVE_SERVER_PUBLIC  the plugin's 40-char Z85 public key (required
 ///                                for any non-loopback endpoint)
-///   OEC_ZMQ_CURVE_SECRET         this client's 40-char Z85 secret key (optional;
-///                                an ephemeral keypair is generated when unset)
+///   OEC_ZMQ_CURVE_SECRET         authorized client's 40-char Z85 secret key
 ///
 /// A loopback endpoint needs neither, matching the plugin's exemption.
 /// </summary>
@@ -28,7 +27,7 @@ internal static class ZmqSecurity
 
     /// <summary>
     /// True when every endpoint stays on this host. Mirrors the plugin's
-    /// is_loopback_endpoint(): tcp to 127.x / ::1 / localhost, or the kernel-local
+    /// is_loopback_endpoint(): tcp to 127.0.0.1 / [::1], or the kernel-local
     /// ipc:// and inproc:// schemes.
     /// </summary>
     public static bool IsLoopback(string endpoint)
@@ -36,10 +35,11 @@ internal static class ZmqSecurity
         if (string.IsNullOrEmpty(endpoint)) return false;
         if (endpoint.StartsWith("ipc://", StringComparison.Ordinal) ||
             endpoint.StartsWith("inproc://", StringComparison.Ordinal)) return true;
-        return endpoint.Contains("127.0.0.1")
-            || endpoint.Contains("[::1]")
-            || endpoint.Contains("::1")
-            || endpoint.Contains("localhost");
+        if (!endpoint.StartsWith("tcp://", StringComparison.Ordinal)) return false;
+        int port = endpoint.LastIndexOf(':');
+        if (port <= 6 || port + 1 == endpoint.Length) return false;
+        string host = endpoint.Substring(6, port - 6);
+        return host == "127.0.0.1" || host == "[::1]";
     }
 
     /// <summary>
@@ -72,6 +72,9 @@ internal static class ZmqSecurity
         NetMQCertificate clientCert;
         if (string.IsNullOrEmpty(clientSecret))
         {
+            if (!loopback)
+                throw new InvalidOperationException(
+                    $"{ClientSecretVar} must identify the client authorized by the server.");
             /* No client identity configured. CURVE still authenticates the *server*
              * and encrypts the channel; an ephemeral client keypair is enough unless
              * the plugin also whitelists client keys. */

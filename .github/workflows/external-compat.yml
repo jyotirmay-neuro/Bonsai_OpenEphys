@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   oe-gui-tip:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
         with: { submodules: recursive }
@@ -18,10 +18,8 @@ jobs:
           git -C plugin-openephys/OEconnect/external/plugin-GUI checkout origin/main
       - name: Configure + build
         id:   build
-        run:  |
-          cmake -S plugin-openephys/OEconnect -B build-plugin \
-                -DOEC_PLUGIN_BUILD_TESTS=ON -DOEC_PLUGIN_BUILD_BUNDLE=OFF
-          cmake --build build-plugin --target oec_plugin_tests --config Debug
+        shell: pwsh
+        run: plugin-openephys/OEconnect/build-oe-plugin.ps1 -Config Release
         continue-on-error: true
       - name: File issue on failure
         if: steps.build.outcome == 'failure'
@@ -42,6 +40,8 @@ jobs:
         run: |
           cmake -S libshared/oeconnect -B libshared/oeconnect/build -DCMAKE_BUILD_TYPE=Release -DOEC_BUILD_TESTS=OFF
           cmake --build libshared/oeconnect/build --config Release --parallel
+          cmake -S plugin-openephys/OEconnect -B build-plugin -DCMAKE_BUILD_TYPE=Release -DOEC_PLUGIN_BUILD_TESTS=ON
+          cmake --build build-plugin --config Release --target oec_plugin_synth --parallel
       - name: Float Bonsai.Core to 2.*
         run: |
           sed -i 's@Include="Bonsai.Core" Version="2\.[0-9.]*"@Include="Bonsai.Core" Version="2.*"@' \
@@ -49,8 +49,11 @@ jobs:
       - name: Restore + build + test
         id:   build
         run:  |
+          export OEC_TEST_SYNTH="$PWD/build-plugin/Tests/oec_plugin_synth"
+          export OEC_REQUIRE_SYNTH=1
           dotnet build package-bonsai/Bonsai.OEconnect/Bonsai.OEconnect.slnx -c Release
-          dotnet test  package-bonsai/Bonsai.OEconnect/Bonsai.OEconnect.slnx -c Release
+          dotnet test --project package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests/Bonsai.OEconnect.Tests.csproj -c Release -f net8.0
+          dotnet test --project package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests/Bonsai.OEconnect.Tests.csproj -c Release -f net10.0
         continue-on-error: true
       - name: File issue on failure
         if: steps.build.outcome == 'failure'
@@ -71,6 +74,8 @@ jobs:
         run: |
           cmake -S libshared/oeconnect -B libshared/oeconnect/build -DCMAKE_BUILD_TYPE=Release -DOEC_BUILD_TESTS=OFF
           cmake --build libshared/oeconnect/build --config Release --parallel
+          cmake -S plugin-openephys/OEconnect -B build-plugin -DCMAKE_BUILD_TYPE=Release -DOEC_PLUGIN_BUILD_TESTS=ON
+          cmake --build build-plugin --config Release --target oec_plugin_synth --parallel
       - name: Float NetMQ to *
         run: |
           sed -i 's@Include="NetMQ" Version="[0-9.]*"@Include="NetMQ" Version="*"@' \
@@ -78,8 +83,11 @@ jobs:
       - name: Restore + build + test
         id:   build
         run:  |
+          export OEC_TEST_SYNTH="$PWD/build-plugin/Tests/oec_plugin_synth"
+          export OEC_REQUIRE_SYNTH=1
           dotnet build package-bonsai/Bonsai.OEconnect/Bonsai.OEconnect.slnx -c Release
-          dotnet test  package-bonsai/Bonsai.OEconnect/Bonsai.OEconnect.slnx -c Release
+          dotnet test --project package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests/Bonsai.OEconnect.Tests.csproj -c Release -f net8.0
+          dotnet test --project package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests/Bonsai.OEconnect.Tests.csproj -c Release -f net10.0
         continue-on-error: true
       - name: File issue on failure
         if: steps.build.outcome == 'failure'

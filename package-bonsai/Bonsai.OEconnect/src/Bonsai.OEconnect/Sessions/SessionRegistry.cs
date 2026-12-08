@@ -13,18 +13,23 @@ internal static class SessionRegistry
     {
         lock (_lock)
         {
-            if (_sessions.TryGetValue(endpoint, out var existing))
+            var resolved = ResolveEndpoint(endpoint);
+            if (resolved.StartsWith("shm://", StringComparison.Ordinal))
+                resolved = resolved.Substring(6);
+            if (_sessions.TryGetValue(resolved, out var existing))
             {
                 existing.AddRef();
                 return existing;
             }
-            var resolved = ResolveEndpoint(endpoint);
             ITransportClient client = resolved.StartsWith("tcp://", StringComparison.Ordinal)
                 ? new ZmqClient()
                 : (ITransportClient)new ShmemClient();
             if (!client.Start(resolved))
+            {
+                client.Dispose();
                 throw new Data.OpenEphysConnectionException(client.Name, resolved, 0,
                     $"Failed to start transport for endpoint '{resolved}'.");
+            }
 
             /* Liveness gate for shared memory: a crashed producer can leave a
              * mappable-but-dead region behind. The producer refreshes
@@ -39,7 +44,7 @@ internal static class SessionRegistry
             var session = new Session(client, resolved);
             session.StartReader();
             session.AddRef();
-            _sessions[endpoint] = session;
+            _sessions[resolved] = session;
             return session;
         }
     }
@@ -49,10 +54,10 @@ internal static class SessionRegistry
         lock (_lock)
         {
             if (session.Release() == 0 &&
-                _sessions.TryGetValue(endpoint, out var s) &&
+                _sessions.TryGetValue(session.Endpoint, out var s) &&
                 ReferenceEquals(s, session))
             {
-                _sessions.Remove(endpoint);
+                _sessions.Remove(session.Endpoint);
                 session.Dispose();
             }
         }
@@ -60,7 +65,7 @@ internal static class SessionRegistry
 
     private const int HeartbeatMaxAgeSeconds = 5;
 
-    private static bool IsProducerAlive(ITransportClient client)
+    internal static bool IsProducerAlive(ITransportClient client)
     {
         ulong hb = client.ProducerHeartbeatNs;
         /* Zero means the producer never stamped a heartbeat — a legacy producer

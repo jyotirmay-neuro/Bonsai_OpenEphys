@@ -2,6 +2,11 @@ namespace Bonsai.OEconnect.Data;
 
 public sealed class SessionStatus
 {
+    public bool HasRecordingState { get; init; }
+    public bool IsAcquiring { get; init; }
+    public bool IsRecording { get; init; }
+    public string RecordingDirectory { get; init; } = "";
+    public string RecordingPrefix { get; init; } = "";
     public bool   IsConnected { get; init; }
     public string Transport   { get; init; } = "-";
     public string BoardName   { get; init; } = "-";

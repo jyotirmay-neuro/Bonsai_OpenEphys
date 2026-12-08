@@ -45,7 +45,7 @@ $pluginBuild = Join-Path $root "build-oe-plugin-api$apiVer"
 $dist        = Join-Path $root "dist-oe-plugin/api-v$apiVer"
 
 Write-Host "== Stage 1: build Open Ephys GUI (open-ephys target) ==" -ForegroundColor Cyan
-cmake -S $gui -B $guiBuild -A $Arch
+cmake -G "Visual Studio 17 2022" -S $gui -B $guiBuild -A $Arch
 if ($LASTEXITCODE) { throw "GUI configure failed" }
 cmake --build $guiBuild --config $Config --target open-ephys --parallel
 if ($LASTEXITCODE) { throw "GUI build failed" }
@@ -59,7 +59,7 @@ Write-Host "== Stage 2: build OEconnect plugin ==" -ForegroundColor Cyan
 # GUI_BASE_DIR must point at the SAME checkout that produced open-ephys.lib --
 # otherwise we compile against one version's headers and link another's library,
 # which surfaces as a wall of unresolved externals with subtly wrong signatures.
-cmake -S $pluginSrc -B $pluginBuild -A $Arch `
+cmake -G "Visual Studio 17 2022" -S $pluginSrc -B $pluginBuild -A $Arch `
       "-DGUI_BASE_DIR=$gui" `
       "-DOPEN_EPHYS_LIB=$($oelib.FullName)"
 if ($LASTEXITCODE) { throw "plugin configure failed" }
@@ -72,6 +72,10 @@ if (-not $dll) { throw "OEconnect.dll not produced" }
 
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 Copy-Item $dll.FullName $dist -Force
+Copy-Item (Join-Path $pluginBuild "_deps/sodium-src/libsodium/LICENSE") (Join-Path $dist "libsodium-LICENSE.txt") -Force
+Copy-Item (Join-Path $pluginBuild "_deps/libzmq-src/LICENSE") (Join-Path $dist "libzmq-LICENSE.txt") -Force
+Copy-Item (Join-Path $gui "LICENSE") (Join-Path $dist "OpenEphys-GUI-LICENSE.txt") -Force
+Copy-Item (Join-Path $root "../../LICENSE") (Join-Path $dist "OEconnect-LICENSE.txt") -Force
 $guiPlugins = Join-Path (Split-Path $oelib.FullName) "plugins"
 if (Test-Path $guiPlugins) { Copy-Item $dll.FullName $guiPlugins -Force }
 

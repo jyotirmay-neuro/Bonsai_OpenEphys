@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 
 extern "C" {
 #include "oeconnect/sidecar.h"
@@ -23,6 +25,15 @@ TEST(Sidecar, WriteThenReadRoundtrips) {
     in.started_unix_ns = 1717900000000000000ULL;
 
     ASSERT_EQ(oec_sidecar_write(&in), OEC_OK);
+    char path[512];
+    ASSERT_EQ(oec_sidecar_path(in.pid, in.node_id, path, sizeof(path)), OEC_OK);
+    {
+        std::ifstream file(path);
+        const std::string json((std::istreambuf_iterator<char>(file)),
+                               std::istreambuf_iterator<char>());
+        EXPECT_NE(json.find(R"("shm_region": "Local\\oeconnect.90001.shm")"),
+                  std::string::npos);
+    }
 
     oec_sidecar_t out;
     std::memset(&out, 0, sizeof(out));

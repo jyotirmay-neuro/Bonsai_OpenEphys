@@ -1,0 +1,96 @@
+<Project>
+  <!-- The SDK RID describes the host. Cross builds must set NativeRuntimeIdentifier
+       explicitly; validation checks the binary rather than trusting that label. -->
+  <PropertyGroup>
+    <NativeRuntimeIdentifier Condition="'$(NativeRuntimeIdentifier)' == ''">$(NETCoreSdkRuntimeIdentifier)</NativeRuntimeIdentifier>
+    <NativeBuildDirectory Condition="'$(NativeBuildDirectory)' == ''">$(MSBuildThisFileDirectory)../libshared/oeconnect/build</NativeBuildDirectory>
+    <NativeConfiguration Condition="'$(NativeConfiguration)' == ''">Release</NativeConfiguration>
+    <NativeStagingDirectory Condition="'$(NativeStagingDirectory)' == ''">$(MSBuildThisFileDirectory)../package-bonsai/Bonsai.OEconnect/native</NativeStagingDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <_StagedNative Include="$(NativeStagingDirectory)/*/native/*" />
+    <_LocalNative Include="$(NativeBuildDirectory)/$(NativeConfiguration)/oeconnect.dll"
+                  Condition="$([System.String]::Copy('$(NativeRuntimeIdentifier)').StartsWith('win-')) and Exists('$(NativeBuildDirectory)/$(NativeConfiguration)/oeconnect.dll')" />
+    <_LocalNative Include="$(NativeBuildDirectory)/liboeconnect.so"
+                  Condition="$([System.String]::Copy('$(NativeRuntimeIdentifier)').StartsWith('linux-')) and Exists('$(NativeBuildDirectory)/liboeconnect.so')" />
+    <_LocalNative Include="$(NativeBuildDirectory)/liboeconnect.dylib"
+                  Condition="$([System.String]::Copy('$(NativeRuntimeIdentifier)').StartsWith('osx-')) and Exists('$(NativeBuildDirectory)/liboeconnect.dylib')" />
+    <_NativeAsset Include="@(_StagedNative)">
+      <RuntimeIdentifier>$([System.Text.RegularExpressions.Regex]::Match('%(RecursiveDir)', '^[^/\\]+').Value)</RuntimeIdentifier>
+    </_NativeAsset>
+    <!-- An explicitly staged set is authoritative: never mix in a host build. -->
+    <_NativeAsset Include="@(_LocalNative)" Condition="'@(_StagedNative)' == ''">
+      <RuntimeIdentifier>$(NativeRuntimeIdentifier)</RuntimeIdentifier>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </_NativeAsset>
+    <_NativeAsset Update="@(_NativeAsset)">
+      <PackagePath>runtimes/%(RuntimeIdentifier)/native/%(Filename)%(Extension)</PackagePath>
+      <Link>%(Filename)%(Extension)</Link>
+      <Pack>true</Pack>
+      <Visible>false</Visible>
+    </_NativeAsset>
+    <None Include="@(_NativeAsset)" />
+    <None Include="$(MSBuildThisFileDirectory)../LICENSE" Pack="true" PackagePath="licenses/" Link="LICENSE" Visible="false" />
+  </ItemGroup>
+
+  <UsingTask TaskName="ValidateOecNativeAssets" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Assets ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="false" />
+      <RequireAll ParameterType="System.Boolean" Required="false" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Collections.Generic" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var expected = new HashSet<string> { "win-x64", "win-arm64", "linux-x64", "linux-arm64", "osx-x64", "osx-arm64" };
+        var seen = new HashSet<string>();
+        foreach (var asset in Assets ?? new Microsoft.Build.Framework.ITaskItem[0]) {
+          string rid = asset.GetMetadata("RuntimeIdentifier");
+          string path = asset.GetMetadata("FullPath");
+          try {
+            if (!expected.Contains(rid) || !seen.Add(rid)) throw new Exception("Unsupported or duplicate RID: " + rid);
+            string filename = rid.StartsWith("win-") ? "oeconnect.dll" : rid.StartsWith("linux-") ? "liboeconnect.so" : "liboeconnect.dylib";
+            if (Path.GetFileName(path) != filename) throw new Exception("Unexpected native asset filename");
+            byte[] data = File.ReadAllBytes(path);
+            var arches = new HashSet<string>();
+            if (data.Length < 64) throw new Exception("Truncated native binary");
+            if (rid.StartsWith("win-")) {
+              if (data[0] != 0x4d || data[1] != 0x5a) throw new Exception("Expected PE binary");
+              int pe = BitConverter.ToInt32(data, 60);
+              if (pe < 0 || pe > data.Length - 6 || BitConverter.ToUInt32(data, pe) != 0x4550) throw new Exception("Invalid PE header");
+              ushort machine = BitConverter.ToUInt16(data, pe + 4);
+              if (machine == 0x8664) arches.Add("x64");
+              if (machine == 0xaa64) arches.Add("arm64");
+            } else if (rid.StartsWith("linux-")) {
+              if (data[0] != 0x7f || data[1] != 0x45 || data[2] != 0x4c || data[3] != 0x46 || data[4] != 2 || data[5] != 1) throw new Exception("Expected 64-bit little-endian ELF");
+              ushort machine = BitConverter.ToUInt16(data, 18);
+              if (machine == 62) arches.Add("x64");
+              if (machine == 183) arches.Add("arm64");
+            } else {
+              Func<int, uint> be = i => ((uint)data[i] << 24) | ((uint)data[i+1] << 16) | ((uint)data[i+2] << 8) | data[i+3];
+              Action<uint> add = cpu => { if (cpu == 0x01000007) arches.Add("x64"); if (cpu == 0x0100000c) arches.Add("arm64"); };
+              uint magic = be(0);
+              if (magic == 0xcffaedfe) add(BitConverter.ToUInt32(data, 4));
+              else if (magic == 0xcafebabe || magic == 0xcafebabf) {
+                uint count = be(4);
+                int stride = magic == 0xcafebabf ? 32 : 20;
+                if (count > (data.Length - 8) / stride) throw new Exception("Truncated Mach-O architecture table");
+                for (int i = 0; i < count; i++) add(be(8 + i * stride));
+              } else throw new Exception("Expected Mach-O binary");
+            }
+            if (!arches.Contains(rid.Substring(rid.IndexOf('-') + 1))) throw new Exception("Native binary architecture does not match " + rid);
+            Log.LogMessage(Microsoft.Build.Framework.MessageImportance.High, "Validated native asset: {0}", rid);
+          } catch (Exception ex) { Log.LogError("{0}: {1}", path, ex.Message); }
+        }
+        if (seen.Count == 0) Log.LogError("No native assets. Build liboeconnect or stage native/<rid>/native before packing.");
+        if (RequireAll) foreach (string rid in expected) if (!seen.Contains(rid)) Log.LogError("Missing required native runtime: {0}", rid);
+        if (Log.HasLoggedErrors) return false;
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="ValidateNativeAssets" BeforeTargets="GenerateNuspec">
+    <ValidateOecNativeAssets Assets="@(_NativeAsset)" RequireAll="$(RequireAllNativeRuntimes)" />
+  </Target>
+</Project>
