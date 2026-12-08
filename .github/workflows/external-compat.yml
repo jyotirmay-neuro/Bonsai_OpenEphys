@@ -4,7 +4,6 @@ on:
 
 permissions:
   contents: read
-  issues:   write
 
 jobs:
   oe-gui-tip:
@@ -20,12 +19,6 @@ jobs:
         id:   build
         shell: pwsh
         run: plugin-openephys/OEconnect/build-oe-plugin.ps1 -Config Release
-        continue-on-error: true
-      - name: File issue on failure
-        if: steps.build.outcome == 'failure'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash ci/file-external-breakage-issue.sh "OE plugin-GUI tip"
 
   bonsai-core-floating:
     runs-on: ubuntu-latest
@@ -54,12 +47,6 @@ jobs:
           dotnet build package-bonsai/Bonsai.OEconnect/Bonsai.OEconnect.slnx -c Release
           dotnet test --project package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests/Bonsai.OEconnect.Tests.csproj -c Release -f net8.0
           dotnet test --project package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests/Bonsai.OEconnect.Tests.csproj -c Release -f net10.0
-        continue-on-error: true
-      - name: File issue on failure
-        if: steps.build.outcome == 'failure'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash ci/file-external-breakage-issue.sh "Bonsai.Core floating 2.*"
 
   netmq-floating:
     runs-on: ubuntu-latest
@@ -88,9 +75,3 @@ jobs:
           dotnet build package-bonsai/Bonsai.OEconnect/Bonsai.OEconnect.slnx -c Release
           dotnet test --project package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests/Bonsai.OEconnect.Tests.csproj -c Release -f net8.0
           dotnet test --project package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests/Bonsai.OEconnect.Tests.csproj -c Release -f net10.0
-        continue-on-error: true
-      - name: File issue on failure
-        if: steps.build.outcome == 'failure'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash ci/file-external-breakage-issue.sh "NetMQ floating"
