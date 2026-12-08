@@ -64,7 +64,10 @@ ci/                                ← CI helper scripts
 
 ## Build
 
-Windows, Visual Studio 2022 build tools, CMake ≥ 3.20, .NET SDK 10.
+Windows: Visual Studio C++ build tools (2022 or newer), CMake and .NET SDK 10.
+The plugin script uses CMake's installed toolchain; `-Generator` can select one
+explicitly. On Linux/macOS, use `build-oe-plugin.sh` with GCC/Clang and the
+Open Ephys GUI's platform dependencies.
 Managed targets are .NET Framework 4.7.2, .NET 8 and .NET 10 LTS.
 
 **OE plugin** — two stages: build the GUI once, then the plugin against it.

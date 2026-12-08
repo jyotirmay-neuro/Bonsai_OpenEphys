@@ -16,8 +16,10 @@
 param(
   [string]$Config = "Release",
   [string]$Arch = "x64",
+  # Leave empty to use the installed/default CMake generator.
+  [string]$Generator = "",
   # Point at a different plugin-GUI checkout to build for another API version.
-  # Defaults to the submodule (GUI 1.0.x, plugin API v10).
+  # Defaults to the submodule (GUI 1.1.0, plugin API v10).
   [string]$GuiDir = ""
 )
 # NB: do NOT set $ErrorActionPreference='Stop'. cmake/MSBuild write progress and
@@ -27,6 +29,7 @@ param(
 $root = $PSScriptRoot
 $gui  = if ($GuiDir) { (Resolve-Path $GuiDir).Path } else { Join-Path $root "external/plugin-GUI" }
 $guiBuild = Join-Path $gui "Build"
+$generatorArgs = if ($Generator) { @('-G', $Generator) } else { @() }
 
 if (-not (Test-Path (Join-Path $gui "CMakeLists.txt"))) {
   throw "plugin-GUI not found at '$gui'. For the submodule run: git submodule update --init --recursive"
@@ -45,7 +48,7 @@ $pluginBuild = Join-Path $root "build-oe-plugin-api$apiVer"
 $dist        = Join-Path $root "dist-oe-plugin/api-v$apiVer"
 
 Write-Host "== Stage 1: build Open Ephys GUI (open-ephys target) ==" -ForegroundColor Cyan
-cmake -G "Visual Studio 17 2022" -S $gui -B $guiBuild -A $Arch
+cmake @generatorArgs -S $gui -B $guiBuild -A $Arch
 if ($LASTEXITCODE) { throw "GUI configure failed" }
 cmake --build $guiBuild --config $Config --target open-ephys --parallel
 if ($LASTEXITCODE) { throw "GUI build failed" }
@@ -59,7 +62,7 @@ Write-Host "== Stage 2: build OEconnect plugin ==" -ForegroundColor Cyan
 # GUI_BASE_DIR must point at the SAME checkout that produced open-ephys.lib --
 # otherwise we compile against one version's headers and link another's library,
 # which surfaces as a wall of unresolved externals with subtly wrong signatures.
-cmake -G "Visual Studio 17 2022" -S $pluginSrc -B $pluginBuild -A $Arch `
+cmake @generatorArgs -S $pluginSrc -B $pluginBuild -A $Arch `
       "-DGUI_BASE_DIR=$gui" `
       "-DOPEN_EPHYS_LIB=$($oelib.FullName)"
 if ($LASTEXITCODE) { throw "plugin configure failed" }
