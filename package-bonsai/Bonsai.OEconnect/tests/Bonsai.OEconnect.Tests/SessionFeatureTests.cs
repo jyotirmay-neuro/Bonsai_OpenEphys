@@ -89,17 +89,26 @@ public class SessionFeatureTests
     {
         var transport = new Transport();
         using var session = new Session(transport, "fixture");
-        using var entered = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var release = new ManualResetEventSlim();
-        using var exited = new ManualResetEventSlim();
-        transport.OnCommand = _ => { entered.Set(); try { release.Wait(TestContext.Current.CancellationToken); } finally { exited.Set(); } };
+        var exited = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var testCancellation = TestContext.Current.CancellationToken;
+        transport.OnCommand = _ => {
+            entered.TrySetResult(true);
+            try { release.Wait(testCancellation); }
+            finally { exited.TrySetResult(true); }
+        };
         try
         {
-            var pending = session.SendCommandAsync(OecCmds.GetState, ReadOnlyMemory<byte>.Empty, TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
-            Assert.True(entered.Wait(2000, TestContext.Current.CancellationToken));
+            var pending = session.SendCommandAsync(OecCmds.GetState, ReadOnlyMemory<byte>.Empty, TimeSpan.FromSeconds(2), testCancellation);
+            Assert.Same(entered.Task, await Task.WhenAny(entered.Task, pending));
             await Assert.ThrowsAsync<TimeoutException>(() => pending);
         }
-        finally { release.Set(); Assert.True(exited.Wait(2000, TestContext.Current.CancellationToken)); }
+        finally {
+            release.Set();
+            if (entered.Task.IsCompleted)
+                Assert.Same(exited.Task, await Task.WhenAny(exited.Task, Task.Delay(TimeSpan.FromSeconds(10), testCancellation)));
+        }
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.SendCommandAsync(
