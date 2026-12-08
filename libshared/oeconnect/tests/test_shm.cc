@@ -1,6 +1,9 @@
 #include <gtest/gtest.h>
 #include <cstring>
 #include <string>
+#include <thread>
+#include <chrono>
+#include "oeconnect/wakeup.h"
 
 extern "C" {
 #include "oeconnect/shm.h"
@@ -79,4 +82,24 @@ TEST(Shm, OpenMissingFails) {
     void *m = nullptr;
     size_t sz = 0;
     EXPECT_NE(oec_shm_open(name.c_str(), 4096, &h, &m, &sz), OEC_OK);
+}
+
+TEST(Wakeup, PersistentNotificationAndCancellation) {
+    const auto name = unique_name() + ".wake";
+    oec_wakeup_t* producer = nullptr;
+    oec_wakeup_t* consumer = nullptr;
+    ASSERT_EQ(oec_wakeup_open(name.c_str(), 1, &producer), OEC_OK);
+    ASSERT_EQ(oec_wakeup_open(name.c_str(), 0, &consumer), OEC_OK);
+    EXPECT_EQ(oec_wakeup_signal(producer), OEC_OK);
+    EXPECT_EQ(oec_wakeup_wait(consumer, 200), 1);
+    EXPECT_EQ(oec_wakeup_wait(consumer, 1), 0);
+    std::thread cancel([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        oec_wakeup_cancel(consumer);
+    });
+    EXPECT_EQ(oec_wakeup_wait(consumer, 1000), 0);
+    cancel.join();
+    oec_wakeup_close(consumer);
+    oec_wakeup_close(producer);
+    EXPECT_EQ(oec_wakeup_unlink(name.c_str()), OEC_OK);
 }

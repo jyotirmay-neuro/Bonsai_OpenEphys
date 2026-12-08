@@ -16,7 +16,8 @@ namespace Bonsai.OEconnect.Operators;
     "for clock drift. A least-squares fit over the last 60 SYNC points maps FPGA " +
     "sample index to the plugin's high-resolution clock, which is then anchored to " +
     "UTC. Emits DateTimeOffset.MinValue until enough SYNC frames have arrived to " +
-    "fit (about two seconds after the session starts).")]
+    "fit. Each SourceId has an independent clock fit and producer UTC anchor. " +
+    "Acquisition epochs prevent applying a restarted clock to earlier blocks.")]
 [WorkflowElementCategory(ElementCategory.Transform)]
 public class SampleToHostTime
 {
@@ -31,7 +32,7 @@ public class SampleToHostTime
         {
             var session = SessionRegistry.Acquire(Endpoint);
             return source
-                .Select(b => (b, session.TrySampleToHostTime(b.SampleIndex, out var t)
+                .Select(b => (b, session.TrySampleToHostTime(b.SourceId, b.AcquisitionEpoch, b.SampleIndex, out var t)
                                  ? t
                                  : DateTimeOffset.MinValue))
                 .Finally(() => SessionRegistry.Release(Endpoint, session));

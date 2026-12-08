@@ -22,7 +22,7 @@ struct FrameWriter {
                         const void* payload, uint32_t payload_len)
     {
         const size_t total = sizeof(oec_frame_header_t) + payload_len;
-        if (total > dest_cap) return 0;
+        if (!dest || (payload_len && !payload) || total < payload_len || total > dest_cap) return 0;
         oec_frame_header_t* h = reinterpret_cast<oec_frame_header_t*>(dest);
         oec_frame_init(h, stream_id, payload_len,
                        sample_index, host_qpc_ticks, flags);

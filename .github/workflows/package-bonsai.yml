@@ -1,27 +1,87 @@
 name: package-bonsai
 
 on:
+  workflow_call:
   workflow_dispatch:   # manual only (test-release phase: conserve Actions minutes)
 
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+      - name: Validate native packaging guards
+        run: python ci/test-native-packaging.py
+      - name: Build native library and required synthetic producer
+        shell: bash
+        run: |
+          cmake -S libshared/oeconnect -B libshared/oeconnect/build -DCMAKE_BUILD_TYPE=Release -DOEC_BUILD_TESTS=OFF
+          cmake --build libshared/oeconnect/build --config Release --parallel
+          cmake -S plugin-openephys/OEconnect -B build-plugin -DCMAKE_BUILD_TYPE=Release -DOEC_PLUGIN_BUILD_TESTS=ON
+          cmake --build build-plugin --config Release --target oec_plugin_synth --parallel
+      - name: Require integration harness
+        shell: pwsh
+        run: |
+          $synth = Get-ChildItem build-plugin/Tests -Recurse -File | Where-Object { $_.Name -in @('oec_plugin_synth', 'oec_plugin_synth.exe') } | Select-Object -First 1
+          if (-not $synth) { throw 'Required synthetic producer was not built' }
+          "OEC_TEST_SYNTH=$($synth.FullName)" >> $env:GITHUB_ENV
+          'OEC_REQUIRE_SYNTH=1' >> $env:GITHUB_ENV
+      - name: Build all managed targets
+        run: dotnet build package-bonsai/Bonsai.OEconnect/Bonsai.OEconnect.slnx -c Release
+      - name: Test .NET 8
+        run: dotnet test --project package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests/Bonsai.OEconnect.Tests.csproj -c Release -f net8.0 --no-build --verbosity normal
+      - name: Test .NET 10
+        run: dotnet test --project package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests/Bonsai.OEconnect.Tests.csproj -c Release -f net10.0 --no-build --verbosity normal
+      - name: Test .NET Framework 4.7.2
+        if: runner.os == 'Windows'
+        run: dotnet test --project package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests/Bonsai.OEconnect.Tests.csproj -c Release -f net472 --no-build --verbosity normal
+      - name: Pack local native runtime
+        run: dotnet pack package-bonsai/Bonsai.OEconnect/src/Bonsai.OEconnect/Bonsai.OEconnect.csproj -c Release --no-build -o package-bonsai/nupkg
+      - name: Validate packed native asset and license
+        shell: bash
+        run: python ci/check-native-package.py package-bonsai/nupkg/*.nupkg
+      - name: Load native ABI from the actual NuGet package
+        shell: pwsh
+        run: |
+          $package = Get-ChildItem package-bonsai/nupkg/*.nupkg | Select-Object -First 1
+          tools/tests/run-package-smoke.ps1 -PackageFile $package.FullName
+          if ($IsWindows) { tools/tests/run-package-smoke.ps1 -PackageFile $package.FullName -TargetFramework net472 }
+
+  runtime11-compat:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: |
-            6.0.x
-            8.0.x
             10.0.x
-      - name: Build native liboeconnect
-        shell: bash
+            11.0.x
+      - name: Build native library and synthetic producer
         run: |
-          cmake -S libshared/oeconnect -B libshared/oeconnect/build -DCMAKE_BUILD_TYPE=Release -DOEC_BUILD_TESTS=OFF
+          cmake -S libshared/oeconnect -B libshared/oeconnect/build -DOEC_BUILD_TESTS=OFF
           cmake --build libshared/oeconnect/build --config Release --parallel
-      - name: Restore
-        run: dotnet restore package-bonsai/Bonsai.OEconnect/Bonsai.OEconnect.slnx
-      - name: Build
-        run: dotnet build package-bonsai/Bonsai.OEconnect/Bonsai.OEconnect.slnx -c Release --no-restore
-      - name: Test
-        run: dotnet test package-bonsai/Bonsai.OEconnect/Bonsai.OEconnect.slnx -c Release --no-build --verbosity normal
+          cmake -S plugin-openephys/OEconnect -B build-plugin -DOEC_PLUGIN_BUILD_TESTS=ON
+          cmake --build build-plugin --config Release --target oec_plugin_synth --parallel
+      - name: Build net10 tests
+        run: dotnet build package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests/Bonsai.OEconnect.Tests.csproj -c Release -f net10.0
+      - name: Run net10 binaries on runtime 11
+        env:
+          DOTNET_ROLL_FORWARD: LatestMajor
+          OEC_REQUIRE_SYNTH: '1'
+        shell: pwsh
+        run: |
+          $runtimes = dotnet --list-runtimes
+          if (-not ($runtimes -match 'Microsoft.NETCore.App 11\.')) { throw '.NET 11 runtime not installed' }
+          $env:OEC_TEST_SYNTH = (Resolve-Path build-plugin/Tests/Release/oec_plugin_synth.exe).Path
+          dotnet test --project package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests/Bonsai.OEconnect.Tests.csproj -c Release -f net10.0 --no-build --verbosity normal

@@ -1,13 +1,14 @@
 using System;
+using System.Collections.Generic;
 
 namespace Bonsai.OEconnect.Data;
 
 /// <summary>
 /// One block of continuous samples produced by an OE source node.
 ///
-/// IMPORTANT: <see cref="Samples"/> wraps a pooled buffer that is valid ONLY
-/// inside the OnNext invocation that delivered this block. Clone via
-/// <see cref="Clone"/> or <c>Samples.ToArray()</c> if you need to retain it.
+/// Samples decoded by the session own their storage and remain valid after
+/// OnNext returns. Clone makes an additional independent copy. Callers of the
+/// public constructors are responsible for the memory they supply.
 /// </summary>
 public readonly struct RawBlock
 {
@@ -26,6 +27,8 @@ public readonly struct RawBlock
     /// Match it against <see cref="SyncPoint.Streams"/> to recover those.
     /// </summary>
     public byte SourceId { get; }
+    public ushort AcquisitionEpoch { get; }
+    public IReadOnlyList<ChannelInfo> Channels { get; }
 
     /// <summary>Retained overload; equivalent to <c>SourceId = 0</c>.</summary>
     public RawBlock(ulong sampleIndex, ulong hostQpcTicks, ushort streamId,
@@ -37,7 +40,20 @@ public readonly struct RawBlock
     public RawBlock(ulong sampleIndex, ulong hostQpcTicks, ushort streamId,
                     int numChannels, int numSamples, ReadOnlyMemory<short> samples,
                     byte sourceId)
+        : this(sampleIndex, hostQpcTicks, streamId, numChannels, numSamples, samples, sourceId,
+               Array.Empty<ChannelInfo>()) { }
+
+    public RawBlock(ulong sampleIndex, ulong hostQpcTicks, ushort streamId,
+                    int numChannels, int numSamples, ReadOnlyMemory<short> samples,
+                    byte sourceId, IReadOnlyList<ChannelInfo> channels)
+        : this(sampleIndex, hostQpcTicks, streamId, numChannels, numSamples, samples, sourceId, channels, 0) { }
+
+    public RawBlock(ulong sampleIndex, ulong hostQpcTicks, ushort streamId, int numChannels,
+                    int numSamples, ReadOnlyMemory<short> samples, byte sourceId,
+                    IReadOnlyList<ChannelInfo> channels, ushort acquisitionEpoch)
     {
+        AcquisitionEpoch = acquisitionEpoch;
+        Channels = channels;
         SampleIndex = sampleIndex;
         HostQpcTicks = hostQpcTicks;
         StreamId = streamId;
@@ -50,5 +66,5 @@ public readonly struct RawBlock
     /// <summary>Returns an owning copy backed by <c>new short[]</c>.</summary>
     public RawBlock Clone() =>
         new(SampleIndex, HostQpcTicks, StreamId, NumChannels, NumSamples,
-            Samples.ToArray(), SourceId);
+            Samples.ToArray(), SourceId, Channels, AcquisitionEpoch);
 }

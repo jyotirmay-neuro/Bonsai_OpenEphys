@@ -31,8 +31,8 @@ Bonsai runs:
 
 | Pipe | When | Latency | Mechanism |
 |---|---|---|---|
-| **Shared memory** | OE and Bonsai on the same machine | sub-millisecond | lock-free ring buffers in a mapped region |
-| **ZeroMQ** | different machines, or forced | 1–5 ms typical | PUB/SUB for data, REQ/REP for commands |
+| **Shared memory** | OE and Bonsai on the same machine | Host scheduling dependent | lock-free ring buffers in a mapped region |
+| **ZeroMQ** | different machines, or forced | Network/host dependent | PUB/SUB for data, REQ/REP for commands |
 
 The frame is the same on both. Learn the frame once and you understand both
 transports.
@@ -143,7 +143,7 @@ each.
 
 ---
 
-## 4. Shared memory: the sub-millisecond path
+## 4. Shared memory: the local data path
 
 When OE and Bonsai share a machine, the frame never touches a socket. Both
 processes map the same region of memory and hand frames across it through
@@ -152,11 +152,10 @@ processes map the same region of memory and hand frames across it through
 ### 4.1 One region, three rings
 
 ```
-region name:  Local\oeconnect.<pid>.<node_id>.shm   (Windows)
-              /oeconnect.<pid>.<node_id>.shm         (POSIX)
+region name: copy the exact generated name from the session sidecar
 ```
 
-The name is scoped by **both** process id and OE node id — because one GUI
+The sidecar identifies both process and node; the region uses a fresh 96-bit nonce — because one GUI
 process can host several OEconnect processors (say, one publishing raw data and
 another a filtered branch), and each must own its own rings. Keying on pid alone
 was an early bug: the second processor attached to the first's region and became
@@ -170,10 +169,9 @@ Inside, three rings, each strictly one writer and one reader:
 | `cmd_ring` | Bonsai | OE audio thread | commands, drained atop each `process()` |
 | `ack_ring` | OE audio thread | Bonsai | acknowledgements |
 
-Note the hard rule: **the audio thread is the only writer of all three rings.**
-Even acknowledgements that originate on a helper thread are funneled through an
-in-process `AckOutbox` queue so that, from the ring's perspective, there is
-exactly one producer. SPSC correctness depends on it.
+The audio callback produces data and ACKs while acquiring. The idle JUCE timer
+takes over only after callbacks stop. Helpers feed bounded MPSC outboxes. Bonsai
+serializes command posts. Each ring has exactly one producer and consumer.
 
 ### 4.2 How the SPSC ring actually works
 
@@ -186,16 +184,17 @@ Producing a frame:
 
 1. Load the consumer index with **acquire** ordering.
 2. If `producer_idx − consumer_idx == slot_count`, the ring is **full**. Rather
-   than block the audio thread (never acceptable), drop the oldest by advancing
-   both indices, and remember to set `LOST_DATA` on the next frame published.
+   than block the audio thread (never acceptable), reject the incoming write and
+   remember to set LOST_DATA on a later published frame. Never advance the
+   consumer index or overwrite a slot it may be reading.
 3. Write the frame into `ring[producer_idx mod slot_count]`.
 4. Publish by storing `producer_idx + 1` with **release** ordering.
 
 The consumer mirrors it: read its index, check for available slots, read the
 slot, then advance its index with release. The acquire/release pair is what makes
 the payload write *happen-before* the index bump the other thread observes — no
-lock, no syscall, no kernel transition on the hot path. That is where the
-sub-millisecond number comes from.
+lock in the ring operation. Wakeup notification may enter the kernel. Host
+scheduling and acquisition buffering still determine end-to-end latency.
 
 `slot_count` must be a **power of two** so `mod` is a single bitwise `and`.
 
@@ -215,7 +214,7 @@ message, so a frame must fit a single slot — size the ring with that in mind.
 ### 4.4 Waking the consumer
 
 The consumer can spin, but spinning wastes power. Each OS offers a cheap wakeup —
-a named event on Windows, `eventfd` on Linux, `kqueue` on macOS — that the
+a named event on Windows or a restricted per-user FIFO on Linux/macOS — that the
 producer signals every *K* frames (default 1). The default consumer strategy is
 **adaptive**: busy-spin for ~100 µs (catches the common case with no syscall),
 then fall back to a blocking wait. Best of both: low latency when data is
@@ -263,24 +262,17 @@ window resets and a telemetry counter ticks — but it does **not** raise
 
 ---
 
-## 6. Sizing the rings, and the 1023-channel gotcha
+## 6. Sizing the rings
 
-Defaults, all editor-configurable:
+At the default 64 KiB slot, a complete continuous frame has 40 bytes of overhead
+and two bytes per selected channel per sample. Callbacks are split along time to
+fit the slot. This removes the old 1023-channel restriction at 32 samples/block;
+1536-channel reconstruction is covered by tests. One sample across all selected
+channels must still fit, or the plugin reports an oversized frame.
 
-| Knob | Default | Why |
-|---|---|---|
-| `slot_size` | 64 KiB | Holds a 32-sample block up to 1023 channels + headers |
-| `slot_count` | 256 | 16 MiB ≈ 270 ms of buffering at 30 kHz — absorbs GC pauses |
-| `wakeup_batch_K` | 1 | One wakeup per frame; raise if the scheduler thrashes |
-| `cmd_slot_count` / `ack_slot_count` | 64 | Commands are sparse |
-
-The number to remember: a frame needs `40 + n_channels × n_samples × 2` bytes,
-so a 64 KiB slot tops out at **1023** channels at a 32-sample block — *not* 1024.
-Cross that and the producer can't fit the frame in one slot: it drops the frame
-and sets `LOST_DATA` on the next one it publishes. From Bonsai this looks like
-silence with a rising drop count; from the OE editor's status line it's visible
-directly. If you run very high channel counts, either raise `slot_size` or shrink
-the block — this is the single most common "why is Bonsai seeing nothing" cause.
+Slot count controls backlog capacity, not a scheduling guarantee. A full ring
+rejects incoming writes and marks a later frame with LOST_DATA. Consumer-owned
+slots remain untouched. Metadata/state frames are paged to stay bounded.
 
 ---
 
@@ -336,28 +328,24 @@ what lets v1.1 code talk to v1.0 code with no special casing.
 
 ## 9. ZeroMQ: the same frame over a socket
 
-When shared memory isn't an option (Bonsai on another machine, or forced in the
-editor), the *identical* frame bytes ride ZMQ. Soft-RT tier: 1–5 ms typical,
-occasionally 5–20 ms under the Windows scheduler.
+The frame format is identical on shared memory and ZeroMQ. Data uses a two-part
+PUB message: a two-byte stream-id topic and the complete frame. A session's SUB
+socket receives streams and routes them to Bonsai operators locally.
 
-- **Data** uses **PUB/SUB** on `tcp://*:5557`. Each message is two ZMQ frames: a
-  2-byte `stream_id` prefix (the SUB topic filter) followed by the exact frame
-  bytes. A Bonsai op that only wants TTL events subscribes to just that topic and
-  the broker/kernel filters the firehose for it.
-- **Commands** use **REQ/REP** on `tcp://*:5558` — strictly synchronous, one
-  command in flight at a time. The ACK returns on the *reply* socket, never on the
-  data stream, keeping control traffic off the high-rate channel. Concurrent
-  commands from multiple subscribers are serialized; the loser gets
-  `ACK(status=BUSY)`.
-- **Backpressure**: `SNDHWM=1024` on PUB drops oldest on overflow (it can never be
-  allowed to block the audio thread) and flags `LOST_DATA` on the next frame;
-  `RCVHWM=4096` on SUB is generous so a Bonsai workflow can stall briefly without
-  loss.
-- **Liveness**: a 500 ms heartbeat with a 2 s timeout on the control socket; a
-  disconnect raises `OnError` in the Bonsai source.
-- **Security**: ZMQ CURVE, **off by default** for localhost dev, but **mandatory**
-  the instant you bind to anything other than `127.0.0.1`. A non-loopback bind
-  without a key configured refuses to start rather than expose an open port.
+REQ/REP replies carry cookie-matched ACKs. Slow commands first reply PENDING;
+terminal completion arrives on the data subscription. The managed pending-ACK
+table is registered before posting so fast replies cannot race registration.
+
+The audio path writes to bounded local rings. Their full condition rejects new
+frames and arms LOST_DATA; the shipper never blocks acquisition on network I/O.
+PUB high-watermark drops are not individually acknowledged by ZeroMQ and cannot
+be counted as exact end-to-end losses. The managed receive queue is also bounded
+and marks locally detected gaps. Network latency depends on the actual hosts.
+
+A 500 ms control heartbeat and two-second timeout support liveness. Disconnects
+reach source OnError. Loopback is unauthenticated by default; a non-loopback bind
+requires the server secret and authorized client public key, and the client
+requires the server public key plus its authorized secret. See configuration.md.
 
 ---
 
@@ -371,9 +359,9 @@ Three constraints are non-negotiable, and understanding *why* keeps you from
    recording a complete, authoritative copy of every TTL the bridge ever issued —
    one source of truth. A "fast direct path" from Bonsai to the FPGA is never an
    acceptable latency optimization.
-2. **The audio thread is the sole writer of the three rings.** Anything else
-   emitting toward Bonsai funnels through `AckOutbox`. SPSC correctness rests on
-   this.
+2. **Every ring has one producer and one consumer.** OE data and ACK writing
+   transfers to the idle message timer only after acquisition callbacks stop.
+   Bonsai serializes command posts. Helpers use bounded MPSC outboxes.
 3. **Frame-layout changes require a version bump**, enforced by CI.
 
 ---
@@ -387,3 +375,32 @@ Three constraints are non-negotiable, and understanding *why* keeps you from
 - **The frozen field offsets:** the packed structs in
   `libshared/oeconnect/include/oeconnect/*.h`, which are authoritative over this
   document.
+
+## 11. Protocol 1.2 additions
+
+The 32-byte frame header is unchanged. Older v1 peers discard unknown streams.
+The authoritative packed layouts are in frame.h; all integers are little-endian.
+
+| Stream | Payload |
+|---|---|
+| CHANNEL_META 0x0011 | 22-byte page head: generation u32, source id u8, stream count u8, first/count/total channel u16, OE stream id u16, rate f64. Each 92-byte channel entry contains original index u32, bitVolts f64, UTF-8 name[64] and units[16]. |
+| STREAM_CLOCK 0x0012 | 32 bytes: source u8, acquisition epoch u16, reserved u8, callback sample count u32, QPC frequency u64, rate f64 and Unix UTC nanoseconds u64. Header sample/QPC values are captured together. |
+| STATE 0x0013 | 720-byte head: request cookie u32, generation u32, total/first/count nodes u16, acquiring/recording u8, board[64], prefix[128], parent directory[512]. Up to four 520-byte entries: node id i32, recording number i32, directory[512]. |
+
+Raw block reserved u16 now carries acquisition epoch. Fits are independent per
+source and epoch. Pages commit after a complete generation arrives. Metadata
+replays periodically for late subscribers. State is captured on the message
+thread and sent through a bounded outbox. GUI mode is not writer readiness.
+Strings are NUL-terminated UTF-8, truncated at code-point boundaries to their
+fixed field capacities. Consumers must use header payload_len rather than slot
+padding when decoding. State supports at most 1024 Record Nodes.
+
+Payload CRC-16 is finalized on both transports. Receivers validate nonzero CRC;
+zero retains the legacy optional-CRC meaning. Continuation spans carry one CRC
+over the complete payload. No partial span is published unless capacity for the
+whole span is available. Continuous data normally uses complete single-slot
+frames split along time instead of continuation.
+
+Ongoing shared-memory sessions check known heartbeat freshness every 100 ms.
+A stamp older than five seconds causes source OnError. Legacy zero stamps are
+accepted. Region names are fresh random nonces; do not synthesize them from PIDs.

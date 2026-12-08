@@ -1,6 +1,6 @@
 # Open Ephys version compatibility
 
-## One binary per plugin API version. This is not negotiable.
+## Choose the matching GUI build
 
 The GUI's `PluginManager` hard-rejects any plugin whose API version differs from
 its own:
@@ -19,8 +19,7 @@ On Windows the plugin also links `open-ephys.lib` and imports JUCE symbols from
 the host executable, so even a matching API number still requires an ABI-matched
 GUI build.
 
-**There is no such thing as one `OEconnect.dll` that loads into every GUI since
-2020.** Distribution is a build matrix. `build-oe-plugin.ps1` reads
+Each supported GUI line has its own plugin binary. `build-oe-plugin.ps1` reads
 `PLUGIN_API_VER` out of the GUI you point it at and writes to
 `dist-oe-plugin/api-v<N>/OEconnect.dll` so several can coexist.
 
@@ -34,8 +33,9 @@ the matching folder — see the variant table in
 
 | GUI line | Plugin API | JUCE | Status |
 |---|---|---|---|
-| 1.0.x | v10 | 8 | **Built, tested, shipped.** The submodule default; `api-v10/` in every release zip. |
-| 0.6.x | v8 | 6 | **Built and shipped.** CI compiles OEconnect against a real plugin-GUI v0.6.7 checkout through `Source/Compat/OECompat.h`; `api-v8/` in every release zip. |
+| 1.1.0 | v10 | 8 | Default build; Windows File Reader integration tested. |
+| 1.0.x | v10 | 8 | Build against the actual host headers and import library. |
+| 0.6.x | v8 | 6 | Separate source compatibility build through `Source/Compat/OECompat.h`; `api-v8/` in every release zip. |
 | 0.5.x | older | — | **Not supported.** |
 | 0.4.x | older | — | **Not supported.** |
 
@@ -49,13 +49,12 @@ their UI. OEconnect is built on both. Versions before 0.6 have neither: they use
 no parameter system at all. Supporting them is not a shim, it is a second
 implementation of the processor, for a GUI line superseded in 2022.
 
-If you genuinely need 0.4.x/0.5.x, say so — but expect a separate source tree
-rather than an `#if`.
+Use a supported GUI version to run OEconnect.
 
 ## Building for a specific GUI
 
 ```powershell
-# Default: the submodule (GUI 1.0.x, API v10)
+# Default: the submodule (GUI 1.1.0, API v10)
 pwsh ./build-oe-plugin.ps1 -Config Release
 # -> dist-oe-plugin/api-v10/OEconnect.dll
 
@@ -70,11 +69,12 @@ appear.
 
 ## What the shim absorbs
 
-`Source/Compat/OECompat.h` selects on `PLUGIN_API_VER`. Only genuine divergences
+`Source/Compat/OECompat.h` selects on `PLUGIN_API_VER`. Only API differences
 live there:
 
-| Concern | v8 (0.6.x) | v10 (1.0.x) |
+| Concern | v8 (0.6.x) | v10 (1.1.0) |
 |---|---|---|
+| Event channel registration | `addProcessor(processorInfo.get())` | `addProcessor(this)` |
 | Where parameters are declared | constructor | `registerParameters()` override |
 | `addBooleanParameter` etc. | `(scope, name, description, …)` | `(scope, name, **displayName**, description, …)` |
 | Categorical choices | `StringArray` | `Array<String>` |
@@ -106,13 +106,13 @@ plugin turns it into a physical line:
 [any acquisition board] → [OEconnect] → [Acq Board Output | Arduino Output | Pulse Pal | …]
 ```
 
-So OEconnect works with every board the GUI supports, including boards released
-after this code was written, provided the board has an output companion plugin.
-There is nothing to update per board. See
+OEconnect consumes the GUI's DataStreams and events instead of a vendor SDK.
+Check your source and output plugins for board, firmware and platform support;
+new hardware requires validation with those plugins. See
 [configuration.md](configuration.md#getting-ttl-to-actual-hardware).
 
 The one board-aware feature is the optional **Direct board trigger**, which
 broadcasts the Open Ephys acquisition board's documented remote-control command
 `ACQBOARD TRIGGER <line> <ms>`. Boards that do not implement
 `handleBroadcastMessage()` ignore it, and the TTL event is emitted first
-regardless, so enabling it is never harmful.
+regardless. Enable this option only when your board supports the command.

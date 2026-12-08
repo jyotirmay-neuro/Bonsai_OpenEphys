@@ -3,6 +3,8 @@
 #include "Util/SlowCmdWorker.h"
 #include "Util/PulseScheduler.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <vector>
 
@@ -39,57 +41,41 @@ void writeContinuousBlock(ITransport& t, const ProcessorConfig& cfg,
 {
     if (!cfg.enable_continuous || n_channels == 0 || n_samples == 0) return;
 
-    const size_t samples_bytes = (size_t)n_channels * (size_t)n_samples * sizeof(int16_t);
-    const uint32_t payload = (uint32_t)(sizeof(oec_block_subheader_t) + samples_bytes);
-
-    uint32_t cap = 0;
-    uint8_t* slot = t.acquireDataSlot(&cap, /*dropOldest=*/true);
-    if (!slot) return;
-    const size_t need = sizeof(oec_frame_header_t) + payload;
-
-    if (cap < need) {
-        /* Too big for one slot. Spec §4.3: span up to 4 consecutive slots with
-         * BIT_CONTINUATION, and only then give up with ERROR(FRAME_TOO_LARGE).
-         * That path cannot write in place, so build the subheader on the stack. */
-        oec_frame_header_t h;
-        oec_frame_init(&h, cfg.continuous_stream_id, payload, sample_index, qpc_now(),
-                       t.consumePendingFlags());
-
-        oec_block_subheader_t sh;
-        sh.n_channels = n_channels;
-        sh.n_samples  = n_samples;
-        sh.dtype      = OEC_DTYPE_INT16;
-        sh.source_id  = source_id;
-        sh.reserved   = 0;
-
-        /* The payload is subheader + samples, so stage it contiguously. Sized once
-         * per geometry change; the fast path above never touches it. */
-        static thread_local std::vector<uint8_t> staging;
-        if (staging.size() < payload) staging.resize(payload);
-        std::memcpy(staging.data(), &sh, sizeof(sh));
-        std::memcpy(staging.data() + sizeof(sh), input, samples_bytes);
-
-        if (!t.publishLargeFrame(h, staging.data(), payload)) {
+    constexpr size_t overhead = sizeof(oec_frame_header_t) + sizeof(oec_block_subheader_t);
+    uint32_t offset = 0;
+    while (offset < n_samples) {
+        uint32_t cap = 0;
+        uint8_t* slot = t.acquireDataSlot(&cap, /*dropOldest=*/true);
+        if (!slot) return;
+        const size_t bytes_per_sample = (size_t)n_channels * sizeof(int16_t);
+        if (cap <= overhead || (cap - overhead) / bytes_per_sample == 0) {
             t.noteDropped();
             writeErrorFrame(t, OEC_ERR_FRAME_TOO_LARGE,
-                            "continuous block exceeds the maximum continuation span; "
-                            "raise the ring slot size");
+                            "ring slot cannot hold one sample for every channel");
+            return;
         }
-        return;
+        const auto count = (uint16_t)std::min<size_t>(n_samples - offset,
+                                                     (cap - overhead) / bytes_per_sample);
+        const uint32_t payload = (uint32_t)(sizeof(oec_block_subheader_t) + count * bytes_per_sample);
+        auto* h = reinterpret_cast<oec_frame_header_t*>(slot);
+        oec_frame_init(h, cfg.continuous_stream_id, payload, sample_index + offset,
+                       qpc_now(), t.consumePendingFlags());
+        oec_block_subheader_t sh{};
+        sh.n_channels = n_channels;
+        sh.n_samples = count;
+        sh.dtype = OEC_DTYPE_INT16;
+        sh.source_id = source_id;
+        sh.reserved = cfg.acquisition_epoch;
+        std::memcpy(slot + sizeof(*h), &sh, sizeof(sh));
+        auto* samples = slot + overhead;
+        for (uint16_t channel = 0; channel < n_channels; ++channel) {
+            std::memcpy(samples + (size_t)channel * count * sizeof(int16_t),
+                        input + (size_t)channel * n_samples + offset,
+                        (size_t)count * sizeof(int16_t));
+        }
+        t.publishData((uint32_t)(sizeof(*h) + payload));
+        offset += count;
     }
-
-    auto* h = reinterpret_cast<oec_frame_header_t*>(slot);
-    /* Tell the consumer about any gap that opened since the last frame (spec §4.3). */
-    oec_frame_init(h, cfg.continuous_stream_id, payload, sample_index, qpc_now(),
-                   t.consumePendingFlags());
-    auto* sh = reinterpret_cast<oec_block_subheader_t*>(slot + sizeof(*h));
-    sh->n_channels = n_channels;
-    sh->n_samples  = n_samples;
-    sh->dtype      = OEC_DTYPE_INT16;
-    sh->source_id  = source_id;
-    sh->reserved   = 0;
-    std::memcpy(slot + sizeof(*h) + sizeof(*sh), input, samples_bytes);
-    t.publishData((uint32_t)need);
 }
 
 namespace {
@@ -147,13 +133,15 @@ void drainCmdRing(ITransport& t, IBoardAdapter& board, const ProcessorConfig& cf
          * field. A wrong major means the sender's frame layout may differ, so the
          * body cannot even be parsed to recover a cookie for an ACK -- report via
          * an ERROR frame and refuse the command. */
-        const oec_status_t v = oec_frame_validate(h);
+        const oec_status_t v = oec_frame_validate_payload(frame, sz);
         if (v != OEC_OK) {
             if (v == OEC_E_VERSION_MISMATCH) {
                 writeErrorFrame(t, OEC_ERR_PROTOCOL_VERSION_MISMATCH,
                                 "CMD frame protocol major mismatch; command refused");
+            } else if (v == OEC_E_PARSE) {
+                writeErrorFrame(t, OEC_ERR_BAD_CRC, "CMD frame CRC mismatch");
             } else {
-                writeErrorFrame(t, OEC_ERR_BAD_MAGIC, "CMD frame failed magic check");
+                writeErrorFrame(t, OEC_ERR_BAD_MAGIC, "CMD frame failed validation");
             }
             t.consumeCmd();
             continue;
@@ -162,7 +150,8 @@ void drainCmdRing(ITransport& t, IBoardAdapter& board, const ProcessorConfig& cf
         if (h->stream_id != OEC_STREAM_CMD) { t.consumeCmd(); continue; }
 
         const uint8_t* body = frame + kHdr;
-        const size_t body_len = sz - kHdr;
+        const size_t body_len = h->payload_len;
+        if (body_len < 6) { t.consumeCmd(); continue; }
         uint16_t cmd_id = 0; uint32_t cookie = 0;
         std::memcpy(&cmd_id, body + 0, 2);
         std::memcpy(&cookie, body + 2, 4);
@@ -172,11 +161,17 @@ void drainCmdRing(ITransport& t, IBoardAdapter& board, const ProcessorConfig& cf
                 if (body_len < 8) { emitAck(t, cookie, OEC_ACK_BAD_ARG, 0); break; }
                 uint8_t line = body[6];
                 uint8_t edge = body[7];
+                if (!cfg.acquisition_active || line >= board.numTtlOutLines() || edge > 1) {
+                    emitAck(t, cookie, OEC_ACK_BAD_ARG, block_sample);
+                    break;
+                }
                 /* Commands are drained at the top of the block, so the edge is
                  * timestamped at sample offset 0. A latch has no duration, so
                  * there is no direct-trigger path for it -- the event bus (plus a
                  * downstream output plugin) is the only way it reaches hardware. */
+
                 uint64_t s = board.setTtl(line, edge != 0, /*sample_in_block=*/0);
+
                 if (cfg.on_ttl_emit) cfg.on_ttl_emit(line, edge, s);
                 emitAck(t, cookie, OEC_ACK_OK, s);
                 break;
@@ -186,6 +181,10 @@ void drainCmdRing(ITransport& t, IBoardAdapter& board, const ProcessorConfig& cf
                 if (body_len < 12) { emitAck(t, cookie, OEC_ACK_BAD_ARG, 0); break; }
                 uint8_t line = body[6];
                 uint8_t edge = body[7];
+                if (!cfg.acquisition_active || line >= board.numTtlOutLines() || edge > 1) {
+                    emitAck(t, cookie, OEC_ACK_BAD_ARG, block_sample);
+                    break;
+                }
                 uint32_t width_us = 0;
                 std::memcpy(&width_us, body + 8, 4);
                 uint64_t s;
@@ -201,10 +200,7 @@ void drainCmdRing(ITransport& t, IBoardAdapter& board, const ProcessorConfig& cf
                 emitAck(t, cookie, OEC_ACK_OK, s);
                 break;
             }
-            case OEC_CMD_GET_STATE: {
-                emitAck(t, cookie, OEC_ACK_OK, 0);
-                break;
-            }
+            case OEC_CMD_GET_STATE:
             case OEC_CMD_START_RECORD:
             case OEC_CMD_STOP_RECORD:
             case OEC_CMD_START_ACQ:
@@ -239,14 +235,19 @@ void drainCmdRing(ITransport& t, IBoardAdapter& board, const ProcessorConfig& cf
                 break;
         }
         t.consumeCmd();
+
     }
 }
 
-void drainAckOutbox(ITransport& t, AckOutbox& outbox, const ProcessorConfig& cfg)
+void drainAckOutbox(ITransport& t, AckOutbox& outbox, const ProcessorConfig& cfg,
+                    uint64_t block_sample, uint64_t block_ticks, bool* sync_emitted)
 {
     AckEntry e{};
     while (outbox.tryPop(e)) {
         if (e.cmd_id == OEC_STREAM_SYNC) {
+            if (!cfg.acquisition_active) continue;
+            if (sync_emitted) *sync_emitted = true;
+            writeMetadata(t, cfg);
             /* SYNC belongs on the DATA ring (spec §4.5), not the ack ring. The head
              * carries the clock mapping; the trailing stream_meta[] lets a
              * late-joining subscriber reconstruct every stream's channel count and
@@ -263,7 +264,7 @@ void drainAckOutbox(ITransport& t, AckOutbox& outbox, const ProcessorConfig& cfg
 
             auto* h = reinterpret_cast<oec_frame_header_t*>(slot);
             oec_frame_init(h, OEC_STREAM_SYNC, (uint32_t)payload,
-                           e.sample_index, e.host_qpc_ticks, t.consumePendingFlags());
+                           block_sample, block_ticks, t.consumePendingFlags());
 
             oec_sync_head_t head{ e.qpc_freq_hz, e.fpga_sample_rate_hz };
             std::memcpy(slot + sizeof(*h), &head, sizeof(head));
@@ -366,15 +367,18 @@ void processControl(
     ITransport& transport,
     IBoardAdapter& board,
     AckOutbox& outbox,
-    PulseScheduler* pulses)
+    PulseScheduler* pulses, bool* sync_emitted)
 {
+    const uint64_t block_ticks = qpc_now();
     /* Clear any TTL pulses whose width has elapsed by the end of this block. */
     if (pulses) {
         pulses->serviceDue(sample_index, cfg.block_size, board, cfg.on_ttl_emit);
     }
 
     drainCmdRing(transport, board, cfg, sample_index, pulses);
-    drainAckOutbox(transport, outbox, cfg);
+    if (pulses)
+        pulses->serviceDue(sample_index, cfg.block_size, board, cfg.on_ttl_emit);
+    drainAckOutbox(transport, outbox, cfg, sample_index, block_ticks, sync_emitted);
 }
 
 void processBlock(
@@ -384,9 +388,9 @@ void processBlock(
     ITransport& transport,
     IBoardAdapter& board,
     AckOutbox& outbox,
-    PulseScheduler* pulses)
+    PulseScheduler* pulses, bool* sync_emitted)
 {
-    processControl(sample_index, cfg, transport, board, outbox, pulses);
+    processControl(sample_index, cfg, transport, board, outbox, pulses, sync_emitted);
 
     /* Single-stream convenience path: publish this node's one buffer, stamped with
      * whichever stream id it is labelled with. The JUCE processor does not use this
@@ -397,3 +401,55 @@ void processBlock(
 }
 
 }  // namespace oec::plugin
+
+namespace oec::plugin {
+bool writeAuxiliaryFrame(ITransport& transport, uint16_t stream, const void* payload,
+                         size_t bytes, uint64_t sample_index, uint64_t qpc) {
+    uint32_t capacity = 0;
+    uint8_t* slot = transport.acquireDataSlot(&capacity, false);
+    if (!slot || capacity < sizeof(oec_frame_header_t) + bytes) {
+        transport.noteDropped();
+        return false;
+    }
+    oec_frame_init((oec_frame_header_t*)slot, stream, (uint32_t)bytes,
+                   sample_index, qpc, transport.consumePendingFlags());
+    if (bytes) std::memcpy(slot + sizeof(oec_frame_header_t), payload, bytes);
+    transport.publishData((uint32_t)(sizeof(oec_frame_header_t) + bytes));
+    return true;
+}
+void writeMetadata(ITransport& transport, const ProcessorConfig& config) {
+    for (const auto& page : config.metadata_pages)
+        writeAuxiliaryFrame(transport, OEC_STREAM_CHANNEL_META, page.data(), page.size());
+}
+void writeStreamClock(ITransport& transport, uint8_t source, uint64_t sample,
+                      uint32_t block_samples, double sample_rate, uint16_t epoch) {
+    oec_stream_clock_t clock{};
+    clock.source_id = source;
+    clock.acquisition_epoch = epoch;
+    clock.block_samples = block_samples;
+    clock.sample_rate_hz = sample_rate;
+#if defined(_WIN32)
+    LARGE_INTEGER frequency; QueryPerformanceFrequency(&frequency);
+    clock.qpc_freq_hz = (uint64_t)frequency.QuadPart;
+#else
+    clock.qpc_freq_hz = 1000000000ull;
+#endif
+    const uint64_t ticks = qpc_now();
+    clock.utc_unix_ns = (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    writeAuxiliaryFrame(transport, OEC_STREAM_STREAM_CLOCK, &clock, sizeof(clock), sample, ticks);
+}
+void drainStateOutbox(ITransport& transport, StateOutbox& outbox) {
+    StateEntry page{};
+    while (outbox.tryPop(page)) {
+        // Packed head and entries are copied without depending on C++ tail padding.
+        uint8_t payload[sizeof(oec_state_head_t) +
+                        OEC_STATE_NODES_PER_PAGE * sizeof(oec_recording_node_t)];
+        const size_t nodes_bytes = page.head.node_count * sizeof(oec_recording_node_t);
+        if (page.head.node_count > OEC_STATE_NODES_PER_PAGE) continue;
+        std::memcpy(payload, &page.head, sizeof(page.head));
+        std::memcpy(payload + sizeof(page.head), page.nodes, nodes_bytes);
+        writeAuxiliaryFrame(transport, OEC_STREAM_STATE, payload, sizeof(page.head) + nodes_bytes);
+    }
+}
+}

@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Reactive.Linq;
 using Bonsai;
 using Bonsai.OEconnect.Sessions;
+using Bonsai.OEconnect.Interop;
 
 namespace Bonsai.OEconnect.Operators;
 
@@ -31,14 +32,10 @@ public class SetTtl
     [Description("Level to drive: 1 = high (rising edge), 0 = low (falling edge).")]
     public byte Edge { get; set; }
 
-    public IObservable<TSource> Process<TSource>(IObservable<TSource> source)
-    {
-        return Observable.Defer(() =>
-        {
-            var session = SessionRegistry.Acquire(Endpoint);
-            return source
-                .Do(_x => CmdSender.SendSetTtl(session.Transport, Line, Edge != 0, out _))
-                .Finally(() => SessionRegistry.Release(Endpoint, session));
-        });
-    }
+    [Description("Maximum time to wait for the command to complete.")]
+    public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    public IObservable<TSource> Process<TSource>(IObservable<TSource> source) =>
+        CommandOperator.Send(source, Endpoint, OecCmds.SetTtl,
+                             () => new byte[] { Line, Edge }, Timeout);
 }

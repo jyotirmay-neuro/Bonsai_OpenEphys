@@ -75,12 +75,12 @@ oec_status_t oec_shm_create(
      * crashed prior run would make ftruncate() fail (objects can only be sized
      * once). Unlink any leftover before creating, so create is always first-touch. */
     if (truncate) shm_unlink(name);
-    s->fd = shm_open(name, O_CREAT | O_RDWR, 0600);
+    s->fd = shm_open(name, O_CREAT | O_EXCL | O_RDWR, 0600);
     if (s->fd < 0) {
         OEC_SHM_DIAG("shm_open(O_CREAT) '%s'", name);
         free(s); return OEC_E_SYSCALL;
     }
-    if (truncate && ftruncate(s->fd, (off_t)size_bytes) < 0) {
+    if (ftruncate(s->fd, (off_t)size_bytes) < 0) {
         OEC_SHM_DIAG("ftruncate %zu on '%s'", size_bytes, name);
         close(s->fd); free(s); return OEC_E_SYSCALL;
     }
@@ -130,6 +130,12 @@ oec_status_t oec_shm_open(
 #else
     s->fd = shm_open(name, O_RDWR, 0600);
     if (s->fd < 0) { free(s); return OEC_E_SYSCALL; }
+    struct stat ownership;
+    if (fstat(s->fd, &ownership) < 0 || ownership.st_uid != geteuid() ||
+        (ownership.st_mode & 0077) != 0 || ownership.st_size <= 0 ||
+        (expected_size && expected_size > (size_t)ownership.st_size)) {
+        close(s->fd); free(s); return OEC_E_SYSCALL;
+    }
     /* expected_size == 0 means "map the whole existing region" (matches the
      * Windows MapViewOfFile(..., 0) semantics). POSIX mmap rejects a length of
      * 0 with EINVAL, so resolve the real size via fstat first. */

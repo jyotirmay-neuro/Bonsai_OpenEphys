@@ -31,10 +31,15 @@ struct ProcessorConfig {
      *   [Source] -> [OEconnect: Raw]
      *   [Source] -> [Bandpass] -> [OEconnect: Filtered]
      * Each owns its own shared-memory region (scoped by node id). */
+    std::vector<std::vector<uint8_t>> metadata_pages;
+    std::string channel_selection;
+    std::string configuration_error;
     bool     enable_continuous    = true;
     uint16_t continuous_stream_id = OEC_STREAM_RAW_BLOCK;  /* or OEC_STREAM_FILTERED_BLOCK */
     uint8_t  source_id            = 0;  /* OE node id, stamped into the subheader */
 
+    uint16_t acquisition_epoch = 0;
+    bool   acquisition_active = true;
     bool   enable_spikes   = true;
     bool   enable_ttl      = true;
 
@@ -43,6 +48,7 @@ struct ProcessorConfig {
      * data is overwritten. slot_count must be a power of two. */
     uint32_t slot_size  = OEC_DEFAULT_SLOT_SIZE;
     uint32_t slot_count = OEC_DEFAULT_SLOT_COUNT;
+    uint32_t wakeup_batch = 1;
 
     /* Snapshot of the incoming DataStreams, refreshed in updateSettings().
      * `source_id` is the index into this table and is stamped on every block, so a
@@ -69,8 +75,8 @@ struct ProcessorConfig {
     std::function<void(uint8_t line, uint8_t edge, uint64_t sample_index)>
         on_ttl_emit;
 
-    /** Forward slow commands (START/STOP record/acq) to a worker thread.
-     *  Wait-free push; worker emits ACK(COMPLETED) via the AckOutbox.
+    /** Forward slow commands (START/STOP record/acq) to the GUI dispatcher.
+     *  Completion is returned through the bounded AckOutbox.
      *  Returns false when a slow command is already in flight, so the caller
      *  answers ACK(BUSY) rather than stacking commands (spec §5.5). */
     std::function<bool(SlowCmdRequest)> slow_enqueue;
@@ -86,7 +92,7 @@ void processBlock(
     ITransport& transport,
     IBoardAdapter& board,
     AckOutbox& outbox,
-    PulseScheduler* pulses = nullptr);
+    PulseScheduler* pulses = nullptr, bool* sync_emitted = nullptr);
 
 /**
  * Publish one continuous block for a single DataStream.
@@ -114,7 +120,7 @@ void processControl(uint64_t sample_index,
                     ITransport& transport,
                     IBoardAdapter& board,
                     AckOutbox& outbox,
-                    PulseScheduler* pulses = nullptr);
+                    PulseScheduler* pulses = nullptr, bool* sync_emitted = nullptr);
 
 /**
  * Publish one ERROR frame (spec §3.1: {code_u16, utf8_len_u16, utf8_msg[]}).
@@ -142,3 +148,12 @@ void writeSpikeFrame(ITransport& transport,
                      uint64_t sample_index);
 
 }  // namespace oec::plugin
+
+namespace oec::plugin {
+bool writeAuxiliaryFrame(ITransport& transport, uint16_t stream, const void* payload,
+                         size_t bytes, uint64_t sample_index = 0, uint64_t qpc = 0);
+void writeMetadata(ITransport& transport, const ProcessorConfig& config);
+void writeStreamClock(ITransport& transport, uint8_t source, uint64_t sample,
+                      uint32_t block_samples, double sample_rate, uint16_t epoch = 0);
+void drainStateOutbox(ITransport& transport, StateOutbox& outbox);
+}

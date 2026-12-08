@@ -1,0 +1,9 @@
+# Keep private context out of source archives, including locally generated ones.
+/AGENTS.md export-ignore
+/CLAUDE.md export-ignore
+/codex-memory export-ignore
+/spec export-ignore
+/docs/superpowers export-ignore
+/docs/audit-*.md export-ignore
+/docs/architecture-rules.md export-ignore
+/docs/compat-policy.md export-ignore

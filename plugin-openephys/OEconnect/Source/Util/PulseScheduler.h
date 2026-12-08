@@ -3,7 +3,7 @@
 
 #include <cstdint>
 #include <functional>
-#include <vector>
+#include <array>
 
 namespace oec::plugin {
 
@@ -25,20 +25,24 @@ public:
              uint32_t width_us, uint64_t now_sample, double sample_rate_hz,
              const std::function<void(uint8_t, uint8_t, uint64_t)>& on_edge)
     {
-        /* Rising edge at the top of this block. The event-bus edge is always
-         * emitted; a board that supports direct triggering additionally fires
-         * the pulse itself and needs no scheduled falling edge from us. */
+        /* Record both edges on the event bus even when hardware generates the pulse. */
         uint64_t s = board.setTtl(line, high, /*sample_in_block=*/0);
         if (on_edge) on_edge(line, high ? 1 : 0, s);
 
-        if (board.triggerPulse(line, width_us)) return;
+        if (high) board.triggerPulse(line, width_us);
 
         uint64_t width_samples =
             (sample_rate_hz > 0.0)
                 ? (uint64_t)((double)width_us * sample_rate_hz / 1'000'000.0 + 0.5)
                 : 0;
         if (width_samples == 0) width_samples = 1;  /* never zero-width */
-        pending_.push_back(Pending{ line, !high, now_sample + width_samples });
+        for (size_t i = 0; i < count_; ++i) {
+            if (pending_[i].line == line) {
+                pending_[i] = Pending{line, !high, now_sample + width_samples};
+                return;
+            }
+        }
+        pending_[count_++] = Pending{line, !high, now_sample + width_samples};
     }
 
     /** Clear any pulse whose deadline falls within this block. `block_start_sample`
@@ -48,8 +52,8 @@ public:
                     const std::function<void(uint8_t, uint8_t, uint64_t)>& on_edge)
     {
         const uint64_t block_end_sample = block_start_sample + (uint64_t)block_size;
-        for (size_t i = 0; i < pending_.size();) {
-            if (pending_[i].clear_at_sample <= block_end_sample) {
+        for (size_t i = 0; i < count_;) {
+            if (pending_[i].clear_at_sample < block_end_sample) {
                 int offset = 0;
                 if (pending_[i].clear_at_sample > block_start_sample) {
                     offset = (int)(pending_[i].clear_at_sample - block_start_sample);
@@ -59,15 +63,14 @@ public:
                 uint64_t s = board.setTtl(pending_[i].line, pending_[i].clear_high, offset);
                 if (on_edge) on_edge(pending_[i].line,
                                      pending_[i].clear_high ? 1 : 0, s);
-                pending_[i] = pending_.back();
-                pending_.pop_back();
+                pending_[i] = pending_[--count_];
             } else {
                 ++i;
             }
         }
     }
 
-    bool empty() const { return pending_.empty(); }
+    bool empty() const { return count_ == 0; }
 
 private:
     struct Pending {
@@ -75,7 +78,8 @@ private:
         bool     clear_high;         /* edge to drive at the deadline */
         uint64_t clear_at_sample;
     };
-    std::vector<Pending> pending_;
+    std::array<Pending, 256> pending_{};
+    size_t count_ = 0;
 };
 
 }  // namespace oec::plugin

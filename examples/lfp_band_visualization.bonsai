@@ -18,7 +18,8 @@
       </Expression>
       <Expression xsi:type="Combinator">
         <Combinator xsi:type="dsp:MatrixWriter">
-          <Path>D:\data\session\lfp.bin</Path>
+          <Path>lfp.bin</Path>
+          <Suffix>Timestamp</Suffix>
         </Combinator>
       </Expression>
     </Nodes>

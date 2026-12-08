@@ -19,8 +19,8 @@ output), that requirement is called out explicitly.
 
 Data always flows **OE → Bonsai**. Commands always flow **Bonsai → OE**. Bonsai
 never touches acquisition-board firmware directly — every hardware action crosses
-the plugin, so the OE recording stays a complete record of everything that happened
-(see [architecture-rules.md](architecture-rules.md)).
+the plugin. A downstream Record Node captures the resulting output events once
+recording is buffering; see [recording semantics](status.md).
 
 ---
 
@@ -40,14 +40,14 @@ How samples reach Bonsai.
 | Value | Meaning | Latency | Constraint |
 |-------|---------|---------|------------|
 | `Auto` *(default)* | Shared memory if it can be created, otherwise fall back to ZMQ | — | — |
-| `SharedMem` | Lock-free shared-memory ring buffer | **sub-millisecond** | Bonsai must run on the **same machine** |
-| `Zmq` | TCP sockets (PUB/SUB for data, REQ/REP for commands) | 1–5 ms typical, 5–20 ms tail | Works across machines |
+| `SharedMem` | Lock-free shared-memory ring buffer | Depends on host scheduling | Bonsai must run on the **same machine** |
+| `Zmq` | TCP sockets (PUB/SUB for data, REQ/REP for commands) | Depends on network and host scheduling | Works across machines |
 
 `Auto` and `SharedMem` behave identically today: both try shared memory first and
 fall back to ZMQ if the region cannot be created.
 
-> If you need the sub-millisecond guarantee, you need `SharedMem`. ZMQ is a
-> soft-real-time tier and cannot meet a 1 ms budget.
+> Shared memory avoids socket overhead. Neither transport provides a hard
+> real-time or physical input-to-output latency guarantee.
 
 ### Stream continuous
 
@@ -106,8 +106,8 @@ Shared-memory ring geometry (spec §4.7). Ignored when Transport is `Zmq`.
 
 | Control | Default | Meaning |
 |---|---|---|
-| **Ring slot size** | 64 KiB | Frame size that publishes without splitting. A block needs `40 + n_channels × n_samples × 2` bytes; over this it spans up to 4 slots (one extra copy), and beyond ~4× it is dropped with `ERROR(FRAME_TOO_LARGE)`. Over ZMQ there is no splitting — this is a hard cap. |
-| **Ring slot count** | 256 | How many frames the ring holds — how long Bonsai may stall before the oldest unread frame is overwritten. ≈270 ms at a 32-sample block. |
+| **Ring slot size** | 64 KiB | Frame capacity on either transport. Continuous callbacks split along time, retaining all selected channels. One sample across all selected channels must fit. |
+| **Ring slot count** | 256 | How many frames the ring holds — how long Bonsai may stall before incoming writes are rejected. ≈270 ms at a 32-sample block. |
 
 Both are offered as fixed choices rather than free text: `slot_count` must be a
 power of two, and RAM cost is `slot_size × slot_count` (the default is 16 MiB).
@@ -128,27 +128,27 @@ Which network interface the ZMQ sockets bind to. **Ignored when Transport is
 Defaults `5557` (data, PUB socket) and `5558` (commands, REP socket). They must
 differ. Bonsai's endpoint string lists both: `tcp://host:5557|tcp://host:5558`.
 
+### Channels and Wakeup batch — locked during acquisition
+
+Channels accepts zero-based indices/ranges within each DataStream, for example
+`0-15` or `2,5,8-12`. Empty or `*` selects all. Requested order is preserved and
+duplicates are removed. Indices absent from a particular stream are omitted.
+
+Wakeup batch signals sleeping shared-memory readers every K continuous frames
+(1–256, default 1). Larger batches trade wakeup overhead for delay. Events and
+ACKs wake immediately; readers poll partial batches within 10 ms. Use 1 for
+latency-sensitive workflows. This parameter does not change the wire format.
+
 ### Status line
 
 Read-only, refreshed twice a second: the active transport, the detected board, and
 the cumulative dropped-frame count.
 
-Dropped frames climb for two different reasons:
-
-- **Bonsai is not draining fast enough** — the ring filled and the oldest slot was
-  evicted. Simplify the downstream workflow, or accept the loss (the plugin never
-  blocks acquisition to wait for a consumer).
-- **The block does not fit even a 4-slot span.** A frame needs
-  `40 + n_channels x n_samples x 2` bytes. Over one slot it is split across up to
-  four consecutive slots automatically; beyond that it is dropped and the plugin
-  emits `ERROR(FRAME_TOO_LARGE)`. Raise **Ring slot size** (below). Splitting costs
-  one extra copy, so sizing a slot to fit the block outright is faster.
-
-Both kinds arm the `BIT_LOST_DATA` header flag on the next frame the plugin
-publishes, so Bonsai's `SessionStatus.DropCount` counts the **gaps**, while the OE
-editor shows the total **frames** lost. A block that never fits a slot publishes
-nothing at all, so there is no next frame to carry the flag: Bonsai sees silence
-and only the OE editor's readout climbs.
+Dropped frames increase when the consumer cannot keep up or a frame cannot fit.
+Full rings reject incoming writes and preserve unread slots. Continuous callbacks
+split along time; one sample across all selected channels must fit the capacity.
+Drops arm LOST_DATA on a subsequent frame. Bonsai counts flagged gaps;
+the OE editor shows the producer's total rejected frames.
 
 ---
 
@@ -161,13 +161,14 @@ plugin will do silently.
 - **Loopback (`127.0.0.1`)** — no authentication needed. This is the default.
 - **Any other bind address** — the plugin **refuses to start** unless the
   environment variable `OEC_ZMQ_CURVE_SECRET` holds a 40-character Z85 CURVE
-  secret key. When set, both sockets run as CURVE servers and clients must present
-  the matching public key.
+  secret key, and OEC_ZMQ_AUTHORIZED_CLIENT holds the authorized client public
+  key. Both sockets run as CURVE servers with that client allowlist.
 
 Set it on the **OE machine**, before launching the GUI:
 
 ```powershell
-$env:OEC_ZMQ_CURVE_SECRET = "<40-char Z85 secret key>"
+$env:OEC_ZMQ_CURVE_SECRET = "<server 40-char Z85 secret key>"
+$env:OEC_ZMQ_AUTHORIZED_CLIENT = "<client 40-char Z85 public key>"
 ```
 
 There is no "just let me through" switch. A non-loopback bind without a key fails
@@ -183,8 +184,8 @@ the plugin would reject.
 # Required for any non-loopback endpoint: the plugin's 40-char Z85 PUBLIC key
 $env:OEC_ZMQ_CURVE_SERVER_PUBLIC = "<40-char Z85 public key>"
 
-# Optional: this client's own secret key. Omit and an ephemeral keypair is
-# generated — CURVE still authenticates the server and encrypts the channel.
+# Required: authorized client secret matching the public key on the server.
+# An ephemeral identity cannot pass the server allowlist.
 $env:OEC_ZMQ_CURVE_SECRET = "<40-char Z85 secret key>"
 ```
 
@@ -200,7 +201,7 @@ Every node has an `Endpoint` property with identical semantics:
 | `Endpoint` | Behaviour |
 |------------|-----------|
 | *(empty — default)* | **Auto-discovery.** Scans `%TEMP%\oeconnect\sessions\` for the newest session and verifies its heartbeat is fresh. Ambiguous if several OEconnect nodes run in one chain. |
-| `shm://Local\oeconnect.<pid>.<node_id>.shm` | Attach to a specific shared-memory region. Same machine only. Required when several OEconnect nodes run in one chain. |
+| `shm://<region from session sidecar>` | Attach to a specific shared-memory region. Same machine only. Required when several OEconnect nodes run in one chain. |
 | `tcp://host:5557\|tcp://host:5558` | Connect over ZMQ. Note the `\|` separating data and command endpoints — **both are required**. |
 
 All nodes sharing an endpoint share **one underlying connection** (reference
@@ -288,10 +289,9 @@ RawSamples  →  ToMat  →  (right-click ToMat → Visualizer)
 `ToMat` produces an OpenCV `Mat` with **rows = channels, cols = samples**, which
 the Bonsai.Dsp matrix/waveform visualizers render as live traces.
 
-**Units.** Samples are `int16` **ADC counts**, not microvolts. Multiply by the
-channel's `bitVolts` (shown in the OE GUI) to convert. The waveform shape is
-identical either way, so for a quick "is data flowing?" check the raw counts are
-fine.
+**Units.** Raw samples are int16 ADC counts. Use
+`RawSamples → ToMicrovolts → ToMat` for calibrated voltage, or ToPhysicalUnits
+for the source's advertised units. Scaling waits for complete channel metadata.
 
 **Confirming the pipeline is healthy** — drop in an `OpenEphysSession` node and
 watch:
@@ -311,8 +311,8 @@ climbing while `FrameCount` stays at 0, your block exceeds one 64 KiB ring slot
 
 | Want | Transport | Bind address | Auth | Notes |
 |------|-----------|--------------|------|-------|
-| Lowest latency, same machine | `SharedMem` | *(n/a)* | *(n/a)* | The only option under 1 ms |
-| Bonsai on another machine | `Zmq` | routable | **CURVE required** | 1–5 ms typical |
+| Lowest latency, same machine | `SharedMem` | *(n/a)* | *(n/a)* | Avoids socket overhead; measure latency |
+| Bonsai on another machine | `Zmq` | routable | **CURVE required** | Measure on the target network |
 | Quick local dev over TCP | `Zmq` | `127.0.0.1` | none | Loopback is exempt |
 | Two OE instances, one Bonsai | either | — | — | Give each Bonsai node an explicit `Endpoint`; auto-discovery picks only the newest |
 
@@ -331,17 +331,15 @@ Invalid combinations:
 
 ## 7. Latency
 
-| Path | Budget |
-|------|--------|
-| Plugin writes a block into shared memory | sub-microsecond, wait-free |
-| Bonsai's reader picks it up | sub-millisecond (adaptive spin) |
-| Bonsai command → plugin applies it | up to one acquisition callback (~1.07 ms at 30 kHz) |
-| Same, over ZMQ | 1–5 ms typical, 5–20 ms tail |
+Shared memory avoids socket overhead. Neither the GUI nor Bonsai on a general
+purpose operating system provides a hard real-time deadline. Commands are read
+at callback boundaries; a 32-sample callback at 30 kHz lasts about 1.07 ms, but
+command arrival phase, buffering, scheduling and downstream I/O determine the
+observed delay. GUI event creation can allocate on the callback thread.
 
-The ~1.07 ms callback period is the floor for command application: the plugin
-drains the command ring at the top of each `process()` tick. Nothing crosses that
-boundary faster. Measurements live in
-[perf/closed_loop_latency.md](perf/closed_loop_latency.md).
+No universal sub-millisecond physical input-to-output bound has been measured.
+The optional rig procedure is in [perf/closed_loop_latency.md](perf/closed_loop_latency.md).
+Validate physical output timing on your own acquisition setup before use.
 
 ---
 
@@ -365,3 +363,18 @@ Rebuild the plugin.
 
 **`SampleToHostTime` returns 1/1/0001.** No clock fit yet — it needs a couple of
 `SYNC` frames (~2 s after the session starts).
+
+## 9. State, timing and command completion
+
+ChannelMetadata emits complete StreamDescriptor snapshots. RecordingStates
+reports GUI mode, prefix, directories and Record Node recording numbers; GetState
+requests a fresh snapshot. StreamClocks exposes a separate clock fit per source.
+SampleToHostTime respects both SourceId and acquisition epoch. EstimatedLagMs is
+NaN until mapped; clock uncertainty includes source/GUI callback buffering.
+
+StartAcquisition and StopAcquisition work while the control session is idle.
+Recording and TTL sinks serialize triggers and await terminal ACKs. Failure or
+timeout enters the workflow's OnError path. Timeout cannot retract a command
+already posted: query state before retrying. Recording mode is a GUI request,
+not file writer readiness or durability. Wait for actual writer activity before
+relying on an immediately following marker.

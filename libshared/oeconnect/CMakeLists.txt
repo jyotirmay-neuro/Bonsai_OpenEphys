@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(oeconnect LANGUAGES C VERSION 1.0.0)
+project(oeconnect LANGUAGES C VERSION 0.1.0)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -17,6 +17,7 @@ endif()
 
 set(OEC_SOURCES
   src/frame.c
+  src/wakeup.c
   src/ringbuf.c
   src/shm.c
   src/drift.c

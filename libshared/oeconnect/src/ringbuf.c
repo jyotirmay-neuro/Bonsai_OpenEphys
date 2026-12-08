@@ -18,6 +18,16 @@
 
 #define IDX_PAIR_BYTES 128u   /* 2 × OEC_CACHELINE */
 
+void oec_region_set_heartbeat(oec_region_header_t *header, uint64_t unix_ns) {
+    if (header) atomic_store_explicit((_Atomic uint64_t *)&header->producer_heartbeat_ns,
+                                     unix_ns, memory_order_release);
+}
+
+uint64_t oec_region_get_heartbeat(const oec_region_header_t *header) {
+    return header ? atomic_load_explicit((const _Atomic uint64_t *)&header->producer_heartbeat_ns,
+                                         memory_order_acquire) : 0;
+}
+
 typedef struct ring_layout {
     size_t prod_off;
     size_t cons_off;
@@ -187,21 +197,10 @@ void *oec_ringbuf_acquire(oec_ringbuf_t *rb, int drop_oldest, uint32_t *out_slot
     uint64_t c = atomic_load_explicit(cons_idx(rb), memory_order_acquire);
     if (p - c >= rb->lo.slot_count) {
         if (!drop_oldest) return NULL;
-        /* Evict the oldest slot. The consumer is the normal writer of
-         * cons_idx, so a plain store here can lose-update a concurrent
-         * consume() and resurrect an already-consumed slot. Use CAS so we
-         * only advance if cons is still where we observed it; if the consumer
-         * moved on, re-read and re-check whether the ring is still full. */
-        while (p - c >= rb->lo.slot_count) {
-            if (atomic_compare_exchange_weak_explicit(
-                    cons_idx(rb), &c, c + 1,
-                    memory_order_release, memory_order_acquire)) {
-                c = c + 1;
-                ++rb->evictions;   /* the oldest frame was discarded */
-                break;
-            }
-            /* c reloaded by CAS on failure; loop re-tests fullness. */
-        }
+        /* A peeked slot belongs to the consumer until consume(). Reject the new
+         * write so a slow reader can never observe overwritten payload bytes. */
+        ++rb->evictions; /* retained ABI counter now counts rejected writes */
+        return NULL;
     }
     uint8_t *slot = rb->base + rb->lo.ring_off
                   + (size_t)(p % rb->lo.slot_count) * rb->lo.slot_size;

@@ -38,8 +38,10 @@
 /* ---- Parameter scope --------------------------------------------------- */
 #if defined(OEC_OE_API_V10)
 #  define OEC_SCOPE Parameter::PROCESSOR_SCOPE
+#  define OEC_REGISTER_EVENT_SOURCE(channel) (channel)->addProcessor(this)
 #else
 #  define OEC_SCOPE Parameter::GLOBAL_SCOPE
+#  define OEC_REGISTER_EVENT_SOURCE(channel) (channel)->addProcessor(processorInfo.get())
 #endif
 
 /* ---- Parameter registration -------------------------------------------- *

@@ -30,6 +30,10 @@ typedef struct oec_region_header {
 OEC_STATIC_ASSERT(sizeof(oec_region_header_t) == 4096,
                   "region header must be 4 KiB");
 
+/* Atomic access to the naturally aligned liveness stamp. No layout change. */
+OEC_API void oec_region_set_heartbeat(oec_region_header_t *header, uint64_t unix_ns);
+OEC_API uint64_t oec_region_get_heartbeat(const oec_region_header_t *header);
+
 /* Default sizing (matches spec §5.7) */
 #define OEC_DEFAULT_SLOT_SIZE       65536u
 #define OEC_DEFAULT_SLOT_COUNT      256u
@@ -85,9 +89,9 @@ OEC_API void oec_ringbuf_detach(oec_ringbuf_t *rb);
 
 /* ---- Producer API (wait-free) ---- */
 
-/* Acquire a writable slot. Returns NULL if the ring is full and `drop_oldest`
- * is false. If `drop_oldest` is true, advances the consumer index to drop the
- * oldest slot and always returns a writable pointer.
+/* Acquire a writable slot. A full ring returns NULL, preserving a slot held
+ * by the consumer. The legacy drop_oldest argument enables rejected-write
+ * accounting. It no longer permits overwriting unread slots.
  * `*out_slot_size` returns the slot byte size (capacity). */
 OEC_API void *oec_ringbuf_acquire(oec_ringbuf_t *rb, int drop_oldest, uint32_t *out_slot_size);
 
@@ -121,10 +125,8 @@ OEC_API void oec_ringbuf_consume_n(oec_ringbuf_t *rb, uint64_t n);
 
 /* Diagnostics. */
 
-/* Number of slots this producer handle has evicted because the ring was full.
- * `oec_ringbuf_acquire(drop_oldest=1)` always returns a writable slot, so this is
- * the only way a producer learns that it overwrote unread data. Producer-local:
- * counts evictions performed through THIS handle, not a shared total. */
+/* Legacy ABI name for the number of incoming writes this producer handle
+ * rejected on a full ring with drop_oldest enabled. Producer-local count. */
 OEC_API uint64_t oec_ringbuf_evictions(const oec_ringbuf_t *rb);
 
 OEC_API uint64_t oec_ringbuf_producer_index(const oec_ringbuf_t *rb);

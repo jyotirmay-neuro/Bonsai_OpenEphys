@@ -58,7 +58,7 @@ public static class OecFlags
 public static class OecProtocol
 {
     public const byte VersionMajor = 1;
-    public const byte VersionMinor = 1;
+    public const byte VersionMinor = 2;
 }
 
 /// <summary>ERROR frame codes; mirrors OEC_ERR_* in libshared's frame.h.</summary>
@@ -68,6 +68,7 @@ public static class OecErrors
     public const ushort FrameTooLarge           = 2;
     public const ushort BadMagic                = 3;
     public const ushort UnsupportedBoardSdk     = 4;
+    public const ushort BadCrc                  = 5;
 }
 
 public static class OecStreams
@@ -77,6 +78,9 @@ public static class OecStreams
     public const ushort Spike         = 0x0003;
     public const ushort TtlEvent      = 0x0004;
     public const ushort Sync          = 0x0010;
+    public const ushort ChannelMeta = 0x0011;
+    public const ushort StreamClock = 0x0012;
+    public const ushort State = 0x0013;
     public const ushort Cmd           = 0x0020;
     public const ushort Ack           = 0x0021;
     public const ushort Error         = 0x0022;

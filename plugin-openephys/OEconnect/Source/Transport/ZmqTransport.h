@@ -58,7 +58,7 @@ private:
     std::unique_ptr<Impl> impl_;
     std::atomic<bool> running_{false};
     std::thread shipper_;
-    uint64_t dropped_ = 0;
+    std::atomic<uint64_t> dropped_{0};
     bool     lost_data_pending_ = false;
     uint32_t slot_size_ = 65536u;   /* one slot == one PUB message */
 };

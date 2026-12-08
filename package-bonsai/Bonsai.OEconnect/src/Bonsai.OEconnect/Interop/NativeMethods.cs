@@ -19,6 +19,21 @@ internal static class NativeMethods
     [DllImport(Lib, EntryPoint = "oec_crc16", CallingConvention = CallingConvention.Cdecl)]
     public static extern ushort Crc16(IntPtr data, UIntPtr len);
 
+    [DllImport(Lib, EntryPoint = "oec_frame_validate_payload", CallingConvention = CallingConvention.Cdecl)]
+    public static extern OecStatus FrameValidatePayload(IntPtr frame, UIntPtr availableBytes);
+    [DllImport(Lib, EntryPoint = "oec_frame_finalize", CallingConvention = CallingConvention.Cdecl)]
+    public static extern OecStatus FrameFinalize(IntPtr frame, UIntPtr availableBytes);
+    [DllImport(Lib, EntryPoint = "oec_wakeup_open", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+    public static extern OecStatus WakeupOpen(string region, int create, out IntPtr wakeup);
+    [DllImport(Lib, EntryPoint = "oec_wakeup_wait", CallingConvention = CallingConvention.Cdecl)]
+    public static extern int WakeupWait(IntPtr wakeup, int timeoutMilliseconds);
+    [DllImport(Lib, EntryPoint = "oec_wakeup_signal", CallingConvention = CallingConvention.Cdecl)]
+    public static extern OecStatus WakeupSignal(IntPtr wakeup);
+    [DllImport(Lib, EntryPoint = "oec_wakeup_cancel", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void WakeupCancel(IntPtr wakeup);
+    [DllImport(Lib, EntryPoint = "oec_wakeup_close", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void WakeupClose(IntPtr wakeup);
+
     /* --- region --- */
     [DllImport(Lib, EntryPoint = "oec_region_size", CallingConvention = CallingConvention.Cdecl)]
     public static extern UIntPtr RegionSize(
@@ -28,6 +43,9 @@ internal static class NativeMethods
 
     [DllImport(Lib, EntryPoint = "oec_region_open", CallingConvention = CallingConvention.Cdecl)]
     public static extern OecStatus RegionOpen(IntPtr mem, UIntPtr memLen, out IntPtr outHeader);
+
+    [DllImport(Lib, EntryPoint = "oec_region_get_heartbeat", CallingConvention = CallingConvention.Cdecl)]
+    public static extern ulong RegionGetHeartbeat(IntPtr header);
 
     [DllImport(Lib, EntryPoint = "oec_region_init", CallingConvention = CallingConvention.Cdecl)]
     public static extern OecStatus RegionInit(IntPtr mem, UIntPtr memLen,

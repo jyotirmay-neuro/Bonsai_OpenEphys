@@ -17,7 +17,7 @@
 # See build-oe-plugin.ps1 (sibling) which automates both stages.
 
 cmake_minimum_required(VERSION 3.20)
-project(OEconnectOEPlugin LANGUAGES C CXX VERSION 0.0.2)
+project(OEconnectOEPlugin LANGUAGES C CXX VERSION 0.1.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -50,6 +50,23 @@ add_subdirectory(${REPO_ROOT}/libshared/oeconnect ${CMAKE_BINARY_DIR}/liboeconne
 # --- libzmq + cppzmq (static) ---
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5 CACHE STRING "" FORCE)
 include(FetchContent)
+set(ENABLE_CURVE ON CACHE BOOL "" FORCE)
+set(SODIUM_DISABLE_TESTS ON CACHE BOOL "" FORCE)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(sodium
+  GIT_REPOSITORY https://github.com/robinlinden/libsodium-cmake.git
+  GIT_TAG 9b2848dfc1b917a9410f0de9d81059b26cbfaa8d
+  PATCH_COMMAND "${CMAKE_COMMAND}" "-DSOURCE=<SOURCE_DIR>"
+                -P "${CMAKE_CURRENT_LIST_DIR}/../cmake/UpdateSodium.cmake")
+FetchContent_MakeAvailable(sodium)
+set(SODIUM_INCLUDE_DIRS "${sodium_SOURCE_DIR}/libsodium/src/libsodium/include")
+if(MSVC)
+  set(SODIUM_LIBRARIES "${sodium_BINARY_DIR}/$<CONFIG>/sodium.lib")
+else()
+  set(SODIUM_LIBRARIES "${sodium_BINARY_DIR}/libsodium.a")
+endif()
+set(WITH_LIBSODIUM ON CACHE BOOL "" FORCE)
+set(WITH_LIBSODIUM_STATIC ON CACHE BOOL "" FORCE)
 set(ZMQ_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
 set(WITH_PERF_TOOL     OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED       OFF CACHE BOOL "" FORCE)
@@ -57,11 +74,17 @@ set(BUILD_STATIC       ON  CACHE BOOL "" FORCE)
 set(WITH_DOC           OFF CACHE BOOL "" FORCE)
 set(CPPZMQ_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(libzmq GIT_REPOSITORY https://github.com/zeromq/libzmq.git GIT_TAG v4.3.5)
-FetchContent_Declare(cppzmq GIT_REPOSITORY https://github.com/zeromq/cppzmq.git GIT_TAG v4.10.0)
+FetchContent_Declare(cppzmq GIT_REPOSITORY https://github.com/zeromq/cppzmq.git GIT_TAG v4.11.0)
 FetchContent_MakeAvailable(libzmq cppzmq)
+add_dependencies(libzmq-static sodium)
 
 # --- OEconnect plugin ---
-add_library(OEconnect SHARED
+if(APPLE)
+  set(OEC_PLUGIN_LIBRARY_TYPE MODULE)
+else()
+  set(OEC_PLUGIN_LIBRARY_TYPE SHARED)
+endif()
+add_library(OEconnect ${OEC_PLUGIN_LIBRARY_TYPE}
   ${OEC_ROOT}/OpenEphysLib.cpp
   ${OEC_ROOT}/Source/OEconnectProcessor.cpp
   ${OEC_ROOT}/Source/OEconnectJuceProcessor.cpp
@@ -106,6 +129,7 @@ elseif(LINUX OR (UNIX AND NOT APPLE))
     "-fvisibility=hidden -fPIC -rdynamic")
   target_compile_options(OEconnect PRIVATE -fPIC -rdynamic -O3)
 elseif(APPLE)
+  set_target_properties(OEconnect PROPERTIES BUNDLE TRUE BUNDLE_EXTENSION "bundle")
   set_property(TARGET OEconnect APPEND_STRING PROPERTY LINK_FLAGS
     "-fPIC -rdynamic -undefined dynamic_lookup")
   target_link_libraries(OEconnect PRIVATE dl)

@@ -22,21 +22,42 @@ jobs:
       - uses: actions/checkout@v7
       - name: Re-run drift check before any artifact is built
         run: bash ci/check-drift.sh
+      - name: Validate publication identity
+        if: inputs.publish
+        run: |
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            echo 'Publication requires dispatching this workflow on a version tag.' >&2
+            exit 1
+          fi
+
+  managed-tests:
+    needs: protocol-compat
+    uses: ./.github/workflows/package-bonsai.yml
 
   # Native liboeconnect for each OS, consumed by the Bonsai NuGet package.
   build-libshared:
     needs: protocol-compat
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - { os: ubuntu-latest, rid: linux-x64 }
+          - { os: ubuntu-24.04-arm, rid: linux-arm64 }
+          - { os: windows-latest, rid: win-x64, arch: x64 }
+          - { os: windows-11-arm, rid: win-arm64, arch: ARM64 }
+          - { os: macos-15-intel, rid: osx-x64 }
+          - { os: macos-latest, rid: osx-arm64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - name: Configure
-        run: cmake -S libshared/oeconnect -B build -DCMAKE_BUILD_TYPE=Release -DOEC_BUILD_TESTS=OFF
+        run: cmake -S libshared/oeconnect -B build -DCMAKE_BUILD_TYPE=Release -DOEC_BUILD_TESTS=ON ${{ runner.os == 'Windows' && format('-A {0}', matrix.arch) || '' }}
       - name: Build
         run: cmake --build build --config Release --parallel
+      - name: Test native runtime
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
       - name: Stage artifact
+        # Runtime tests run on each native architecture before packaging.
         shell: bash
         run: |
           mkdir -p out
@@ -47,7 +68,7 @@ jobs:
           cp build/Release/oeconnect.dll out/ 2>/dev/null || true
       - uses: actions/upload-artifact@v7
         with:
-          name: liboeconnect-${{ runner.os }}
+          name: liboeconnect-${{ matrix.rid }}
           path: out/
           if-no-files-found: error
 
@@ -137,7 +158,6 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: |
-            6.0.x
             8.0.x
             10.0.x
       - name: Download native artifacts
@@ -147,16 +167,28 @@ jobs:
       - name: Stage runtimes
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path libshared/oeconnect/build/Release | Out-Null
-          # csproj packs win-x64 from build/Release/oeconnect.dll and the POSIX
-          # libs from the build root.
-          Copy-Item artifacts/liboeconnect-Windows/oeconnect.dll   libshared/oeconnect/build/Release/ -ErrorAction Stop
-          Copy-Item artifacts/liboeconnect-Linux/liboeconnect.so    libshared/oeconnect/build/ -ErrorAction Stop
-          Copy-Item artifacts/liboeconnect-macOS/liboeconnect.dylib libshared/oeconnect/build/ -ErrorAction Stop
+          Get-ChildItem artifacts -Directory -Filter 'liboeconnect-*' | ForEach-Object {
+            $rid = $_.Name.Substring('liboeconnect-'.Length)
+            $dest = "package-bonsai/Bonsai.OEconnect/native/$rid/native"
+            New-Item -ItemType Directory -Force -Path $dest | Out-Null
+            Copy-Item "$($_.FullName)/*" $dest
+          }
       - name: Promote Unshipped -> Shipped
         run: bash ci/promote-api.sh
       - name: Pack
-        run: dotnet pack package-bonsai/Bonsai.OEconnect/src/Bonsai.OEconnect/Bonsai.OEconnect.csproj -c Release -o package-bonsai/nupkg
+        run: dotnet pack package-bonsai/Bonsai.OEconnect/src/Bonsai.OEconnect/Bonsai.OEconnect.csproj -c Release -p:RequireAllNativeRuntimes=true -o package-bonsai/nupkg
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+      - name: Verify all six packaged native runtimes
+        shell: bash
+        run: python ci/check-native-package.py package-bonsai/nupkg/*.nupkg --require-all
+      - name: Test installation from the release package
+        shell: pwsh
+        run: |
+          $package = Get-ChildItem package-bonsai/nupkg/*.nupkg | Select-Object -First 1
+          tools/tests/run-package-smoke.ps1 -PackageFile $package.FullName
+          tools/tests/run-package-smoke.ps1 -PackageFile $package.FullName -TargetFramework net472
       - uses: actions/upload-artifact@v7
         with:
           name: Bonsai.OEconnect-nupkg
@@ -164,7 +196,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [build-plugin, pack-bonsai]
+    needs: [build-plugin, pack-bonsai, managed-tests]
     # Only on a tag push, or a manual run that opted in.
     if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.publish }}
     runs-on: ubuntu-latest
@@ -180,24 +212,25 @@ jobs:
           ( cd artifacts/OEconnect-plugin-Windows && zip -r ../../release/OEconnect-plugin-windows.zip . )
           ( cd artifacts/OEconnect-plugin-macOS   && zip -r ../../release/OEconnect-plugin-macos.zip   . )
           cp artifacts/Bonsai.OEconnect-nupkg/*.nupkg release/
+          for dir in artifacts/liboeconnect-*; do
+            name=$(basename "$dir")
+            cp libshared/oeconnect/LICENSE "$dir/LICENSE" 2>/dev/null || cp LICENSE "$dir/LICENSE"
+            cp -R libshared/oeconnect/include "$dir/include"
+            ( cd "$dir" && zip -r "../../release/$name.zip" . )
+          done
+          mkdir -p guide/docs/perf guide/examples
+          cp LICENSE guide/
+          printf '%s\n' '# OEconnect 0.1.0' '' 'Start with [installation](docs/install.md), then [configuration](docs/configuration.md) and [examples](examples/README.md).' > guide/README.md
+          cp docs/install.md docs/configuration.md docs/status.md docs/oe-version-compatibility.md docs/wire-protocol-explained.md guide/docs/
+          cp docs/perf/closed_loop_latency.md guide/docs/perf/
+          cp examples/*.bonsai examples/*.xml examples/README.md guide/examples/
+          ( cd guide && zip -r ../release/OEconnect-0.1.0-guide.zip . )
+          ( cd release && sha256sum *.zip *.nupkg > SHA256SUMS.txt )
           ls -la release/
       - name: Create GitHub release
         if: ${{ startsWith(github.ref, 'refs/tags/v') }}
         uses: softprops/action-gh-release@v3
         with:
           files: release/*
-          generate_release_notes: true
-          body_path: docs/release-notes/RELEASE_TEMPLATE.md
-      - name: Publish to NuGet.org
-        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
-        continue-on-error: true   # a missing NUGET_API_KEY must not fail the release
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-        run: |
-          if [ -z "$NUGET_API_KEY" ]; then
-            echo "NUGET_API_KEY not set; skipping NuGet publish."
-            exit 0
-          fi
-          for f in release/*.nupkg; do
-            dotnet nuget push "$f" -k "$NUGET_API_KEY" -s https://api.nuget.org/v3/index.json --skip-duplicate
-          done
+          generate_release_notes: false
+          body_path: docs/release-notes/0.1.0.md

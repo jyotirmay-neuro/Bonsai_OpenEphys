@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Reactive.Linq;
 using Bonsai;
 using Bonsai.OEconnect.Sessions;
+using Bonsai.OEconnect.Interop;
 
 namespace Bonsai.OEconnect.Operators;
 
@@ -34,14 +35,10 @@ public class PulseTtl
         "period are clamped to one sample.")]
     public uint WidthMicroseconds { get; set; } = 1000;
 
-    public IObservable<TSource> Process<TSource>(IObservable<TSource> source)
-    {
-        return Observable.Defer(() =>
-        {
-            var session = SessionRegistry.Acquire(Endpoint);
-            return source
-                .Do(_x => CmdSender.SendPulseTtl(session.Transport, Line, true, WidthMicroseconds, out _))
-                .Finally(() => SessionRegistry.Release(Endpoint, session));
-        });
-    }
+    [Description("Maximum time to wait for the command to complete.")]
+    public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    public IObservable<TSource> Process<TSource>(IObservable<TSource> source) =>
+        CommandOperator.Send(source, Endpoint, OecCmds.PulseTtl,
+                             () => CmdSender.PulseArguments(Line, true, WidthMicroseconds), Timeout);
 }

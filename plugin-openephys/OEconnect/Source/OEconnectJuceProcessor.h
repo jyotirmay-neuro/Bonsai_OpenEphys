@@ -20,7 +20,7 @@ namespace oec::plugin {
 class OEconnectEditor;   /* fwd */
 
 class OEconnectJuceProcessor : public GenericProcessor,
-                               public ITtlEventEmitter {
+                               public ITtlEventEmitter, private juce::Timer {
 public:
     OEconnectJuceProcessor();
     ~OEconnectJuceProcessor() override;
@@ -66,8 +66,24 @@ public:
     std::string activeBoard() const;
 
 private:
+    void timerCallback() override;
+    void captureState(uint32_t request_cookie = 0);
+    StateOutbox state_outbox_{16};
+    std::vector<StateEntry> state_pages_;
+    std::vector<uint8_t> state_signature_;
+    size_t state_page_cursor_ = 0;
+    uint32_t state_generation_ = 0;
+    uint32_t metadata_generation_ = 0;
+    uint32_t idle_metadata_ticks_ = 0;
+    std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);
+    std::atomic<bool> active_{false};
+    std::atomic<bool> continuous_enabled_{true};
+    std::atomic<bool> spikes_enabled_{true};
+    std::atomic<bool> ttl_enabled_{true};
+    std::atomic<unsigned> callbacks_{0};
+    std::atomic<bool> slow_pending_{false};
     void selectBoardAdapter();
-    void selectTransport();
+    bool selectTransport();
     /** Snapshots the incoming DataStreams (channel indices, rates) for process(). */
     void rebuildStreamTable();
     /** Rebuilds cfg_.zmq_endpoint from the bind-address / port parameters. */
@@ -91,7 +107,6 @@ private:
      * thread. Parallel arrays indexed by source_id (= index into cfg_.streams). */
     std::vector<uint16>              stream_ids_;              /* OE stream ids */
     std::vector<std::vector<int>>    stream_channels_;         /* global channel indices */
-    std::vector<uint64_t>            stream_sample_counters_;  /* per-stream sample clock */
 };
 
 }  // namespace oec::plugin

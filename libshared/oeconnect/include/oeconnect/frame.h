@@ -42,6 +42,9 @@ OEC_STATIC_ASSERT(sizeof(oec_frame_header_t) == 32,
 #define OEC_STREAM_SPIKE           0x0003u
 #define OEC_STREAM_TTL_EVENT       0x0004u
 #define OEC_STREAM_SYNC            0x0010u
+#define OEC_STREAM_CHANNEL_META    0x0011u
+#define OEC_STREAM_STREAM_CLOCK    0x0012u
+#define OEC_STREAM_STATE           0x0013u
 #define OEC_STREAM_CMD             0x0020u
 #define OEC_STREAM_ACK             0x0021u
 #define OEC_STREAM_ERROR           0x0022u
@@ -108,6 +111,60 @@ OEC_STATIC_ASSERT(sizeof(oec_stream_meta_t) == 11, "stream meta must be 11 bytes
 /* Bound on streams advertised in one SYNC frame; keeps the producer allocation-free. */
 #define OEC_MAX_STREAMS 16
 
+/* v1.2 additive streams. Fixed UTF-8 fields are NUL terminated. Metadata and
+ * state snapshots are paged so every frame fits a transport slot. A receiver
+ * commits a generation only after every entry in that snapshot is received. */
+#pragma pack(push, 1)
+typedef struct oec_channel_meta_head {
+    uint32_t generation;
+    uint8_t source_id;
+    uint8_t stream_count;
+    uint16_t first_channel;
+    uint16_t channel_count;
+    uint16_t total_channels;
+    uint16_t oe_stream_id;
+    double sample_rate_hz;
+} oec_channel_meta_head_t;
+typedef struct oec_channel_meta_entry {
+    uint32_t original_index;
+    double bit_volts;
+    char name[64];
+    char units[16];
+} oec_channel_meta_entry_t;
+typedef struct oec_stream_clock {
+    uint8_t source_id;
+    uint16_t acquisition_epoch;
+    uint8_t reserved;
+    uint32_t block_samples;
+    uint64_t qpc_freq_hz;
+    double sample_rate_hz;
+    uint64_t utc_unix_ns;
+} oec_stream_clock_t;
+typedef struct oec_state_head {
+    uint32_t request_cookie;
+    uint32_t generation;
+    uint16_t total_nodes;
+    uint16_t first_node;
+    uint16_t node_count;
+    uint8_t acquiring;
+    uint8_t recording;
+    char board_name[64];
+    char prepend[128];
+    char parent_directory[512];
+} oec_state_head_t;
+typedef struct oec_recording_node {
+    int32_t node_id;
+    int32_t recording_number;
+    char directory[512];
+} oec_recording_node_t;
+#pragma pack(pop)
+OEC_STATIC_ASSERT(sizeof(oec_channel_meta_head_t) == 22, "channel metadata head size");
+OEC_STATIC_ASSERT(sizeof(oec_channel_meta_entry_t) == 92, "channel metadata entry size");
+OEC_STATIC_ASSERT(sizeof(oec_stream_clock_t) == 32, "per-stream clock size");
+OEC_STATIC_ASSERT(sizeof(oec_state_head_t) == 720, "state head size");
+OEC_STATIC_ASSERT(sizeof(oec_recording_node_t) == 520, "recording node size");
+#define OEC_STATE_NODES_PER_PAGE 4
+
 /* ---- ERROR frame codes: the `code_u16` leading an OEC_STREAM_ERROR payload ----
  * The spec names PROTOCOL_VERSION_MISMATCH and FRAME_TOO_LARGE but never assigned
  * them values. Additive and forward-compatible: a receiver must treat an
@@ -116,6 +173,7 @@ OEC_STATIC_ASSERT(sizeof(oec_stream_meta_t) == 11, "stream meta must be 11 bytes
 #define OEC_ERR_FRAME_TOO_LARGE           2u
 #define OEC_ERR_BAD_MAGIC                 3u
 #define OEC_ERR_UNSUPPORTED_BOARD_SDK     4u
+#define OEC_ERR_BAD_CRC                   5u
 
 /* ---- Helpers ---- */
 
@@ -132,6 +190,14 @@ OEC_API void oec_frame_init(
 
 /* Validate magic + version. Returns OEC_OK or an OEC_E_* code. */
 OEC_API oec_status_t oec_frame_validate(const oec_frame_header_t *h);
+
+/* Validate a contiguous bounded header + payload. Slot padding is allowed.
+ * A zero CRC accepts legacy frames. Returns FRAME_TOO_LARGE on truncation,
+ * PARSE on CRC mismatch. Does not access payload before bounding its size. */
+OEC_API oec_status_t oec_frame_validate_payload(const void *frame, size_t available_bytes);
+/* Seal a bounded contiguous frame with payload CRC (header excluded).
+ * A computed zero retains the legacy disabled representation. */
+OEC_API oec_status_t oec_frame_finalize(void *frame, size_t available_bytes);
 
 /* CRC-16/CCITT-FALSE over `payload_len` bytes after the header. */
 OEC_API uint16_t oec_crc16(const void *data, size_t len);

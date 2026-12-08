@@ -23,10 +23,10 @@ public class HelloNegotiationTests
 
     private static string MakeShmName(string tag)
     {
-        var unique = $"{tag}.{Environment.ProcessId}.{Guid.NewGuid():N}";
-        return OperatingSystem.IsWindows()
+        var unique = $"{tag}.{System.Diagnostics.Process.GetCurrentProcess().Id}.{Guid.NewGuid():N}";
+        return System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows)
             ? $"Local\\oeconnect.test.{unique}"
-            : $"/oeconnect.test.{unique}";
+            : "/oec.t." + Guid.NewGuid().ToString("N").Substring(0, 16);
     }
 
     private static string ToEndpoint(string shmName) => "shm://" + shmName;

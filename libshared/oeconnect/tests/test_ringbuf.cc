@@ -95,7 +95,7 @@ TEST(Ringbuf, FullBlocksWithoutDropOldest) {
     oec_ringbuf_detach(rb);
 }
 
-TEST(Ringbuf, DropOldestAdvancesConsumer) {
+TEST(Ringbuf, FullRingPreservesConsumerSlot) {
     auto r = make_region(/*slot_size*/256, /*slot_count*/4);
     oec_ringbuf_t *rb = nullptr;
     ASSERT_EQ(oec_ringbuf_attach(r.ptr(), OEC_RING_DATA, &rb), OEC_OK);
@@ -105,10 +105,9 @@ TEST(Ringbuf, DropOldestAdvancesConsumer) {
         ASSERT_NE(oec_ringbuf_acquire(rb, 0, &sz), nullptr);
         oec_ringbuf_publish(rb);
     }
-    EXPECT_NE(oec_ringbuf_acquire(rb, /*drop_oldest=*/1, &sz), nullptr);
-    oec_ringbuf_publish(rb);
-    EXPECT_EQ(oec_ringbuf_producer_index(rb), 5u);
-    EXPECT_EQ(oec_ringbuf_consumer_index(rb), 1u);
+    EXPECT_EQ(oec_ringbuf_acquire(rb, /*drop_oldest=*/1, &sz), nullptr);
+    EXPECT_EQ(oec_ringbuf_producer_index(rb), 4u);
+    EXPECT_EQ(oec_ringbuf_consumer_index(rb), 0u);
     oec_ringbuf_detach(rb);
 }
 
@@ -168,8 +167,7 @@ TEST(Ringbuf, EvictionsCountedOnlyWhenRingWasFull) {
 
     /* Each further acquire discards the oldest unread frame. */
     for (int i = 1; i <= 3; ++i) {
-        ASSERT_NE(oec_ringbuf_acquire(rb, /*drop_oldest=*/1, &sz), nullptr);
-        oec_ringbuf_publish(rb);
+        ASSERT_EQ(oec_ringbuf_acquire(rb, /*drop_oldest=*/1, &sz), nullptr);
         EXPECT_EQ(oec_ringbuf_evictions(rb), (uint64_t)i);
     }
 

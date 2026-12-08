@@ -29,7 +29,7 @@ Options:
 
 | Option | Default | Meaning |
 |---|---|---|
-| `OEC_BUILD_TESTS` | `OFF` | Build the GoogleTest suite (33 tests) |
+| `OEC_BUILD_TESTS` | `OFF` | Build the GoogleTest suite (39 tests) |
 | `OEC_BUILD_SHARED` | `ON` | Build a shared library; `OFF` yields static only |
 
 Compiled with `/W4 /WX` (MSVC) or `-Wall -Wextra -Werror -Wpedantic`.
@@ -46,6 +46,7 @@ Headers under `include/oeconnect/`. C11.
 | `drift.h` | 60-point least-squares sample↔clock fit |
 | `sidecar.h` | Session-discovery JSON read/write |
 | `hello.h` | Protocol version handshake |
+| `wakeup.h` | Cross-platform producer notifications |
 | `types.h`, `version.h` | Status codes, protocol/library versions |
 
 ## Dependencies
@@ -57,8 +58,9 @@ Headers under `include/oeconnect/`. C11.
 ## Notes on the ring buffer
 
 Single-producer / single-consumer, Vyukov-style, wait-free on the hot path. The
-producer may evict the oldest slot when the ring is full (`drop_oldest`); that
-eviction uses a compare-and-swap so it cannot lose-update a concurrent consumer.
+producer rejects incoming writes when the ring is full and preserves slots held
+by the consumer. The `drop_oldest` argument remains for ABI compatibility; it
+does not authorize overwriting a consumer-owned slot.
 
 `oec_region_open()` validates that the header's advertised slot geometry actually
 fits the mapping before any ring is attached — a stale or hostile region cannot
