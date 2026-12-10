@@ -1,7 +1,7 @@
 name: release
 
 # Tag push builds and publishes a full cross-OS artifact set. workflow_dispatch
-# builds the same set; opt into publication only after every gate passes.
+# builds the same set for dry runs. Publishing requires a matching existing tag.
 on:
   push:
     tags: ['v*.*.*']
@@ -34,8 +34,8 @@ jobs:
             echo 'Tag and package versions must match.' >&2
             exit 1
           fi
-          if [[ "${{ inputs.publish }}" == true && "$GITHUB_REF" != refs/heads/main && "$GITHUB_REF" != "refs/tags/v$version" ]]; then
-            echo 'Publish only from main or the matching version tag.' >&2
+          if [[ "${{ inputs.publish }}" == true && "$GITHUB_REF" != "refs/tags/v$version" ]]; then
+            echo 'Create the matching version tag first, then publish from that tag.' >&2
             exit 1
           fi
 
@@ -232,8 +232,8 @@ jobs:
             git fetch origin "refs/tags/v$VERSION:refs/tags/v$VERSION"
             test "$(git rev-parse "v$VERSION^{commit}")" = "$GITHUB_SHA"
           else
-            status=$?
-            test "$status" = 2
+            echo 'Publication requires a pre-existing, verified version tag.' >&2
+            exit 1
           fi
       - uses: actions/download-artifact@v8
         with:

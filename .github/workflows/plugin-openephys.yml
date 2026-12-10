@@ -81,18 +81,21 @@ jobs:
           chmod +x build-oe-plugin.sh
           ./build-oe-plugin.sh --config Release
 
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         if: runner.os == 'Windows'
         with:
           dotnet-version: 10.0.x
       - name: Exercise real GUI without acquisition hardware
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          OEC_TEST_SOFTWARE_AUDIO: '1'
         run: |
           cmake -S libshared/oeconnect -B build-native-gui -A x64 -DOEC_BUILD_TESTS=OFF
           if ($LASTEXITCODE) { throw 'Native configure failed' }
           cmake --build build-native-gui --config Release --parallel
           if ($LASTEXITCODE) { throw 'Native build failed' }
+          tools/tests/build-software-audio-host.ps1 -GuiDirectory plugin-openephys/OEconnect/external/plugin-GUI
           tools/tests/run-gui-integration.ps1 -GuiExe plugin-openephys/OEconnect/external/plugin-GUI/Build/Release/open-ephys.exe -PluginDll plugin-openephys/OEconnect/dist-oe-plugin/api-v10/OEconnect.dll -NativeDll build-native-gui/Release/oeconnect.dll -OutputDirectory "$env:RUNNER_TEMP/gui-integration"
       - name: Preserve GUI integration evidence
         if: always() && runner.os == 'Windows'

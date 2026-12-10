@@ -43,6 +43,6 @@ OEconnect is a sink and does not modify the samples passing through it. The
 Record Node is the **independent backup recording**: if Bonsai or the bridge
 crashes mid-experiment, the OE recording remains a complete copy.
 
-> Note: OEconnect does **not** filter. Its "Stream filtered" option republishes
+> Note: OEconnect does **not** filter. Setting **Stream label** to `Filtered` republishes
 > whatever the upstream chain already produced, which is why the Bandpass sits
 > *before* it.
