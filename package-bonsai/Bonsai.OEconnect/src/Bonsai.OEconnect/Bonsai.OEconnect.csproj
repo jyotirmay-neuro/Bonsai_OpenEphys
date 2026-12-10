@@ -36,7 +36,9 @@
     <PackageReference Include="Bonsai.Core" Version="2.9.3" />
     <PackageReference Include="Bonsai.Dsp" Version="2.9.3" />
     <PackageReference Include="NetMQ" Version="4.0.4.5" />
-    <PackageReference Include="System.Text.Json" Version="10.0.15" />
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16"
+                      Condition="'$(TargetFramework)' == 'net8.0'" />
     <!-- net472 polyfills. Floors raised to satisfy NetMQ 4.0.4.2's transitive
          System.Collections.Immutable 10.0.7 -> System.Memory (>= 4.6.3). -->
     <PackageReference Include="System.Memory" Version="4.6.3" Condition="'$(TargetFramework)' == 'net472'" />

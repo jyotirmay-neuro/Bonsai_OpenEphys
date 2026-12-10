@@ -22,6 +22,8 @@ build. See [GUI compatibility](oe-version-compatibility.md).
 .NET 8 remains a legacy host target and is out of support. Prefer .NET 10 LTS
 for new applications. Native ARM64 libraries do not establish ARM64 support for
 Bonsai's OpenCV visualizers; those require compatible platform dependencies.
+Use a serviced host runtime: .NET 10.0.16 or later, or .NET 11.0.1 or later.
+The package pins the patched 10.0.16 JSON and legacy-host cryptography packages.
 
 The native bridge targets macOS 11.0+ and glibc 2.34+ on Linux. These native
 deployment floors do not extend the supported OS range of .NET or OpenCV.
