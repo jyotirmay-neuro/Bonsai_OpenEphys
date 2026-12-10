@@ -23,6 +23,10 @@ build. See [GUI compatibility](oe-version-compatibility.md).
 for new applications. Native ARM64 libraries do not establish ARM64 support for
 Bonsai's OpenCV visualizers; those require compatible platform dependencies.
 
+The native bridge targets macOS 11.0+ and glibc 2.34+ on Linux. These native
+deployment floors do not extend the supported OS range of .NET or OpenCV.
+CI tests run on the available hosted OS versions, not every older OS release.
+
 ## Data and control
 
 - Raw and filtered sample streams describe the upstream signal chain. OEconnect

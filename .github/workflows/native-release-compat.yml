@@ -1,0 +1,71 @@
+name: native-release-compat
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15-intel, rid: osx-x64 }
+          - { os: macos-15, rid: osx-arm64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v0.1.0
+      - run: cmake -S libshared/oeconnect -B build -DCMAKE_BUILD_TYPE=Release -DOEC_BUILD_TESTS=ON -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac-native-${{ matrix.rid }}
+          path: build/liboeconnect.dylib
+          if-no-files-found: error
+  package:
+    needs: macos
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v0.1.0
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: validation
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+      - uses: actions/download-artifact@v8
+        with:
+          path: mac-builds
+      - name: Prepare runtimes from the published package and tested macOS builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release download v0.1.0 --dir original
+          if ($LASTEXITCODE) { throw 'Original release download failed' }
+          python validation/ci/refresh-native-release.py --original original --builds mac-builds --source . --output refreshed-release
+          if ($LASTEXITCODE) { throw 'Native staging failed' }
+      - run: bash ci/promote-api.sh
+      - name: Pack all six runtimes from the tagged managed source
+        run: dotnet pack package-bonsai/Bonsai.OEconnect/src/Bonsai.OEconnect/Bonsai.OEconnect.csproj -c Release -p:RequireAllNativeRuntimes=true -o refreshed-release
+      - name: Validate deployment floors and test fresh package consumers
+        shell: pwsh
+        run: |
+          python validation/ci/refresh-native-release.py --output refreshed-release --finalize
+          if ($LASTEXITCODE) { throw 'Refreshed release validation failed' }
+          $package = (Resolve-Path refreshed-release/Bonsai.OEconnect.0.1.0.nupkg).Path
+          tools/tests/run-package-smoke.ps1 -PackageFile $package
+          tools/tests/run-package-smoke.ps1 -PackageFile $package -TargetFramework net472
+      - uses: actions/upload-artifact@v7
+        with:
+          name: verified-release-downloads
+          path: refreshed-release/
+          if-no-files-found: error

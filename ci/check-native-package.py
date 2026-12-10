@@ -8,6 +8,50 @@ import zipfile
 RIDS = {f"{os}-{arch}" for os in ("win", "linux", "osx") for arch in ("x64", "arm64")}
 
 
+def macos_minimum_versions(data):
+    """Read declared deployment floors from thin or universal Mach-O slices."""
+    if len(data) < 32:
+        raise ValueError("truncated Mach-O header")
+    if data[:4] in (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"):
+        count = struct.unpack_from(">I", data, 4)[0]
+        wide = data[3] == 0xBF
+        stride = 32 if wide else 20
+        table_end = 8 + count * stride
+        if not count or table_end > len(data):
+            raise ValueError("invalid Mach-O architecture table")
+        versions = []
+        for index in range(count):
+            offset, size = struct.unpack_from(">QQ" if wide else ">II", data, 16 + index * stride)
+            if offset < table_end or size < 32 or offset + size > len(data):
+                raise ValueError("invalid Mach-O slice extent")
+            versions.extend(macos_minimum_versions(data[offset:offset + size]))
+        return versions
+    if data[:4] != b"\xcf\xfa\xed\xfe":
+        raise ValueError("expected 64-bit Mach-O")
+    count, extent = struct.unpack_from("<II", data, 16)
+    end = 32 + extent
+    if end > len(data) or count > extent // 8:
+        raise ValueError("invalid Mach-O load command table")
+    offset, versions = 32, []
+    for _ in range(count):
+        if offset + 8 > end:
+            raise ValueError("truncated Mach-O load command")
+        command, size = struct.unpack_from("<II", data, offset)
+        if size < 8 or offset + size > end:
+            raise ValueError("invalid Mach-O load command extent")
+        if command in (0x24, 0x32):
+            if size < (24 if command == 0x32 else 16):
+                raise ValueError("truncated Mach-O version command")
+            if command == 0x32 and struct.unpack_from("<I", data, offset + 8)[0] != 1:
+                raise ValueError("expected macOS build platform")
+            version = struct.unpack_from("<I", data, offset + (12 if command == 0x32 else 8))[0]
+            versions.append((version >> 16, (version >> 8) & 255, version & 255))
+        offset += size
+    if not versions:
+        raise ValueError("missing macOS deployment target")
+    return versions
+
+
 def check_binary(data, rid):
     if len(data) < 64:
         raise ValueError("truncated native binary")
@@ -57,7 +101,10 @@ def check_package(path, require_all=False):
             expected = "oeconnect.dll" if rid.startswith("win-") else "liboeconnect.so" if rid.startswith("linux-") else "liboeconnect.dylib"
             if parts[3] != expected or rid in seen:
                 raise ValueError(f"unexpected/duplicate native asset: {name}")
-            check_binary(archive.read(name), rid)
+            data = archive.read(name)
+            check_binary(data, rid)
+            if rid.startswith("osx-") and any(v > (11, 0, 0) for v in macos_minimum_versions(data)):
+                raise ValueError(f"macOS deployment target exceeds 11.0: {rid}")
             seen.add(rid)
         if not seen or (require_all and seen != RIDS):
             raise ValueError(f"missing native RIDs: {sorted(RIDS - seen)}")
