@@ -13,6 +13,12 @@ and macOS on x64 and ARM64. The GUI plugins are Windows/Linux x64 and macOS
 universal; ARM64 native library support does not establish ARM64 support for
 Bonsai's OpenCV visualizers.
 
+Use a **64-bit Bonsai environment** with Bonsai.Core and Bonsai.Dsp 2.9.3.
+32-bit x86 binaries are not supplied. Native macOS libraries target macOS 11.0
+or later; Linux libraries require glibc 2.34 or later. Managed runtimes and
+visualizers have their own platform requirements. The declared deployment floor
+is checked in the binaries; runtime tests run on the hosted CI operating systems.
+
 ## Download prebuilt binaries
 
 Grab the latest release — no build toolchain required. One download per OS; each

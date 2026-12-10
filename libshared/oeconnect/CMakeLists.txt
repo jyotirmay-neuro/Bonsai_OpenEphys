@@ -1,4 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
+# Set before project(): otherwise recent SDKs inherit the runner's OS floor.
+if(CMAKE_HOST_APPLE AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET
+   AND "$ENV{MACOSX_DEPLOYMENT_TARGET}" STREQUAL "")
+  set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
+endif()
 project(oeconnect LANGUAGES C VERSION 0.1.0)
 
 set(CMAKE_C_STANDARD 11)

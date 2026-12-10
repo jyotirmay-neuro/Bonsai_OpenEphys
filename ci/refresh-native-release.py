@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Prepare same-source macOS replacements and checksums; never publish assets."""
+import argparse
+import hashlib
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+import shutil
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+spec = spec_from_file_location("native_check", HERE / "check-native-package.py")
+validator = module_from_spec(spec)
+spec.loader.exec_module(validator)
+
+
+def rewrite_archive(path, replacements):
+    temporary = path.with_suffix(path.suffix + ".new")
+    with zipfile.ZipFile(path) as original, zipfile.ZipFile(temporary, "w") as updated:
+        missing = set(replacements) - set(original.namelist())
+        if missing:
+            raise ValueError(f"Missing archive entries: {sorted(missing)}")
+        for entry in original.infolist():
+            updated.writestr(entry, replacements.get(entry.filename, original.read(entry)))
+    temporary.replace(path)
+
+
+def prepare(original, builds, source, output):
+    shutil.copytree(original, output)
+    package = original / "Bonsai.OEconnect.0.1.0.nupkg"
+    staging = source / "package-bonsai/Bonsai.OEconnect/native"
+    with zipfile.ZipFile(package) as archive:
+        for rid in validator.RIDS:
+            filename = "oeconnect.dll" if rid.startswith("win-") else "liboeconnect.so" if rid.startswith("linux-") else "liboeconnect.dylib"
+            binary = archive.read(f"runtimes/{rid}/native/{filename}")
+            if rid.startswith("osx-"):
+                binary = (builds / f"mac-native-{rid}" / filename).read_bytes()
+                validator.check_binary(binary, rid)
+                if validator.macos_minimum_versions(binary) != [(11, 0, 0)]:
+                    raise ValueError(f"Expected macOS 11.0 deployment target: {rid}")
+                rewrite_archive(output / f"liboeconnect-{rid}.zip", {filename: binary})
+            target = staging / rid / "native" / filename
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(binary)
+    docs = HERE.parent
+    guide_files = ("docs/install.md", "docs/status.md", "examples/README.md")
+    rewrite_archive(output / "OEconnect-0.1.0-guide.zip",
+                    {name: (docs / name).read_bytes() for name in guide_files})
+
+
+def finalize(output):
+    validator.check_package(output / "Bonsai.OEconnect.0.1.0.nupkg", require_all=True)
+    packages = sorted(p for p in output.iterdir() if p.suffix in (".zip", ".nupkg"))
+    if len(packages) != 11:
+        raise ValueError("Expected exactly eleven release downloads")
+    checksums = []
+    for path in packages:
+        with zipfile.ZipFile(path) as archive:
+            if archive.testzip():
+                raise ValueError(f"Invalid ZIP: {path.name}")
+        checksums.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n")
+    (output / "SHA256SUMS.txt").write_text("".join(checksums), encoding="utf-8", newline="\n")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--original", type=Path)
+    parser.add_argument("--builds", type=Path)
+    parser.add_argument("--source", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--finalize", action="store_true")
+    args = parser.parse_args()
+    if args.finalize:
+        finalize(args.output)
+    else:
+        if not all((args.original, args.builds, args.source)):
+            parser.error("Preparation requires --original, --builds and --source")
+        prepare(args.original, args.builds, args.source, args.output)

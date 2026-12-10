@@ -30,10 +30,26 @@ def binary(rid):
     else:
         data[:4] = b"\xcf\xfa\xed\xfe"
         struct.pack_into("<I", data, 4, 0x0100000C if arm else 0x01000007)
+        struct.pack_into("<II", data, 16, 1, 24)
+        struct.pack_into("<IIIIII", data, 32, 0x32, 24, 1, 11 << 16, 26 << 16, 0)
     return data
 
 
 class PackagingTests(unittest.TestCase):
+    def test_macos_deployment_target_guard(self):
+        data = binary("osx-arm64")
+        self.assertEqual(validator.macos_minimum_versions(data), [(11, 0, 0)])
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp) / "fixture.nupkg"
+            struct.pack_into("<I", data, 44, 26 << 16)
+            with zipfile.ZipFile(package, "w") as archive:
+                archive.writestr("runtimes/osx-arm64/native/liboeconnect.dylib", data)
+            with self.assertRaisesRegex(ValueError, "deployment target exceeds"):
+                validator.check_package(package)
+        struct.pack_into("<I", data, 36, 128)
+        with self.assertRaisesRegex(ValueError, "command extent"):
+            validator.macos_minimum_versions(data)
+
     def test_real_package_preserves_rid_paths_and_license(self):
         with tempfile.TemporaryDirectory(prefix="oec-native-pack-layout-") as tmp:
             root = Path(tmp)
