@@ -85,6 +85,10 @@ internal static class GuiIntegrationHarness
                 File.WriteAllText(Path.Combine(Output, "gui.stdout.log"), await stdout);
                 File.WriteAllText(Path.Combine(Output, "gui.stderr.log"), await stderr);
             }
+            if (Environment.GetEnvironmentVariable("OEC_TEST_SOFTWARE_AUDIO") == "1") {
+                Require((await stdout).Contains("Audio device name: OEconnect software clock"), "Software audio clock was not selected");
+                Pass("GUI callbacks used the software audio clock without an audio device");
+            }
             Require(Gui.ExitCode == 0, "GUI exited abnormally: " + Gui.ExitCode);
             Pass("GUI shut down cleanly");
             exit = 0;
