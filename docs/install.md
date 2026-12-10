@@ -191,6 +191,11 @@ matching 0.1.0 variant and update the Bonsai package through its package manager
 Back up workflows before updating. To remove OEconnect, uninstall its Bonsai
 package and delete its plugin file from the directory where you installed it.
 
+The 0.1.0 macOS native downloads were refreshed to correct their deployment
+targets. If you installed an earlier 0.1.0 download, replace the downloaded
+package and reinstall using a fresh package cache or environment. Compare its
+checksum with the current release rather than relying on the version alone.
+
 ## Verify downloads
 
 Download `SHA256SUMS.txt` alongside the release files. On Windows, use

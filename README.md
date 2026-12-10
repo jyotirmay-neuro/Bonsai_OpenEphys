@@ -70,6 +70,14 @@ explicitly. On Linux/macOS, use `build-oe-plugin.sh` with GCC/Clang and the
 Open Ephys GUI's platform dependencies.
 Managed targets are .NET Framework 4.7.2, .NET 8 and .NET 10 LTS.
 
+Start from a recursive Git clone; GitHub's source ZIP does not contain the GUI
+submodule:
+
+```sh
+git clone --recurse-submodules https://github.com/jyotirmay-neuro/Bonsai_OpenEphys.git
+cd Bonsai_OpenEphys
+```
+
 **OE plugin** — two stages: build the GUI once, then the plugin against it.
 
 ```powershell
