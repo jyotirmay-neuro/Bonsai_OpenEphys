@@ -6,6 +6,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import shutil
 import zipfile
+import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
 spec = spec_from_file_location("native_check", HERE / "check-native-package.py")
@@ -45,10 +46,31 @@ def prepare(original, builds, source, output):
     guide_files = ("docs/install.md", "docs/status.md", "examples/README.md")
     rewrite_archive(output / "OEconnect-0.1.0-guide.zip",
                     {name: (docs / name).read_bytes() for name in guide_files})
+    # Keep tagged bridge code; explicitly apply the current servicing floors.
+    project_path = Path("package-bonsai/Bonsai.OEconnect/src/Bonsai.OEconnect/Bonsai.OEconnect.csproj")
+    project = ET.parse(source / project_path)
+    policy = ET.parse(docs / project_path)
+    for package_id in ("System.Text.Json", "Microsoft.Bcl.Cryptography"):
+        reference = policy.find(f".//PackageReference[@Include='{package_id}']")
+        if reference is None:
+            raise ValueError(f"Missing servicing policy: {package_id}")
+        current = project.find(f".//PackageReference[@Include='{package_id}']")
+        if current is None:
+            project.getroot().find("ItemGroup").append(ET.fromstring(ET.tostring(reference)))
+        else:
+            current.attrib.update(reference.attrib)
+    project.write(source / project_path, encoding="utf-8", xml_declaration=True)
 
 
 def finalize(output):
     validator.check_package(output / "Bonsai.OEconnect.0.1.0.nupkg", require_all=True)
+    with zipfile.ZipFile(output / "Bonsai.OEconnect.0.1.0.nupkg") as archive:
+        manifest = ET.fromstring(archive.read("Bonsai.OEconnect.nuspec"))
+        dependencies = [element for element in manifest.iter() if element.tag.rsplit("}", 1)[-1] == "dependency"]
+        for package_id in ("System.Text.Json", "Microsoft.Bcl.Cryptography"):
+            matches = [dependency for dependency in dependencies if dependency.get("id") == package_id]
+            if not matches or any(dependency.get("version") != "10.0.16" for dependency in matches):
+                raise ValueError(f"Expected patched servicing floor for {package_id}")
     packages = sorted(p for p in output.iterdir() if p.suffix in (".zip", ".nupkg"))
     if len(packages) != 11:
         raise ValueError("Expected exactly eleven release downloads")

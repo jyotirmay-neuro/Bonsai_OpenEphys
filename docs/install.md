@@ -195,6 +195,9 @@ The 0.1.0 macOS native downloads were refreshed to correct their deployment
 targets. If you installed an earlier 0.1.0 download, replace the downloaded
 package and reinstall using a fresh package cache or environment. Compare its
 checksum with the current release rather than relying on the version alone.
+The refreshed package also raises the JSON and .NET 8 cryptography dependencies
+to 10.0.16 for the December security update. Update .NET 10 hosts to 10.0.16+
+and .NET 11 hosts to 11.0.1+; Framework hosts should install current OS servicing.
 
 ## Verify downloads
 
