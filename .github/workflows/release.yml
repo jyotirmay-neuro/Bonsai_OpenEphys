@@ -251,13 +251,7 @@ jobs:
             cp -R libshared/oeconnect/include "$dir/include"
             ( cd "$dir" && zip -r "../../release/$name.zip" . )
           done
-          mkdir -p guide/docs/perf guide/examples
-          cp LICENSE guide/
-          printf '%s\n' '# OEconnect 0.1.0' '' 'Start with [installation](docs/install.md), then [configuration](docs/configuration.md) and [examples](examples/README.md).' > guide/README.md
-          cp docs/install.md docs/configuration.md docs/status.md docs/oe-version-compatibility.md docs/wire-protocol-explained.md guide/docs/
-          cp docs/perf/closed_loop_latency.md guide/docs/perf/
-          cp examples/*.bonsai examples/*.xml examples/README.md guide/examples/
-          ( cd guide && zip -r ../release/OEconnect-0.1.0-guide.zip . )
+          python3 ci/package-user-guide.py --output release/OEconnect-0.1.0-guide.zip
           ( cd release && sha256sum *.zip *.nupkg > SHA256SUMS.txt )
           ls -la release/
       - name: Create GitHub release

@@ -1,67 +1,61 @@
-# liboeconnect
+# liboeconnect native SDK
 
-C ABI shared library implementing the OEconnect wire protocol: frame header
-encoding/decoding, shared-memory SPSC ring buffers, the dual-clock drift fit,
-session sidecar discovery, and the HELLO handshake.
+Use liboeconnect to build a custom OEconnect client in C or a language with C
+interop. It provides frame validation, shared-memory access, session discovery,
+producer notifications and sample-clock fitting. The Open Ephys plugin and
+Bonsai package use the same library.
 
-Linked **statically** into the OE plugin; consumed via **P/Invoke** by
-`Bonsai.OEconnect`, which ships a copy of the shared library inside its NuGet
-package.
+## Get the library
 
-Authoritative wire format: the frozen OEconnect v1 protocol
-(`OEC_PROTOCOL_VERSION_{MAJOR,MINOR}` in `include/oeconnect/version.h`).
+Download `liboeconnect-<rid>.zip` from the
+[release page](https://github.com/jyotirmay-neuro/Bonsai_OpenEphys/releases/tag/v0.1.0).
+Choose Windows, Linux or macOS and `x64` or `arm64` to match your process.
+The ZIP includes the native library, headers and license.
+
+Include headers from `include/oeconnect/` and link or load the supplied library.
+On Windows, load `oeconnect.dll`; on Linux, `liboeconnect.so`; on macOS,
+`liboeconnect.dylib`. These are 64-bit libraries. Native deployment requirements
+are [listed here](../../docs/status.md).
+
+## API reference
+
+| Header | Purpose |
+|---|---|
+| `frame.h` | Packed frame structures, stream and command identifiers, validation and CRC |
+| `ringbuf.h` | Region layout, ring attachment, frame publication and consumption |
+| `shm.h` | Create, open and close named shared memory |
+| `sidecar.h` | Read and write session-discovery descriptions |
+| `hello.h` | Protocol version announcement |
+| `drift.h` | Fit sample indices to host clock ticks |
+| `wakeup.h` | Wait for producer notifications |
+| `types.h`, `version.h` | Status codes and library/protocol versions |
+
+Start with the [protocol reference](../../docs/wire-protocol-explained.md) for
+frame fields and transport behavior. Use the exact region name advertised in
+the session sidecar. Keep one producer and one consumer per ring; consumers
+should release acquired slots promptly. A full ring rejects incoming writes
+rather than overwriting unread data. A slot's borrowed memory is valid only
+until the consumer releases it; copy data you need to retain.
+
+Protocol 1.2 supplies per-stream channel metadata and clock epochs. Collect a
+complete metadata generation before applying calibration, and keep clock fits
+separate for each source and acquisition epoch.
 
 ## Build
 
-```bash
-cmake -S . -B build -DOEC_BUILD_TESTS=ON
+From this directory:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOEC_BUILD_TESTS=ON
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Outputs (Windows): `build/Release/oeconnect.dll` plus `oeconnect.lib`.
-Outputs (POSIX): `build/liboeconnect.{so,dylib}` plus a static archive.
+A Visual Studio build writes `build/Release/oeconnect.dll` and its import library.
+Linux and macOS write `build/liboeconnect.so` or `build/liboeconnect.dylib`.
+`OEC_BUILD_SHARED=OFF` selects a static-only build; tests are optional through
+`OEC_BUILD_TESTS`.
 
-`Bonsai.OEconnect.csproj` reads the DLL from `build/Release/oeconnect.dll`, so
-build into that default directory before packing the Bonsai package.
-
-Options:
-
-| Option | Default | Meaning |
-|---|---|---|
-| `OEC_BUILD_TESTS` | `OFF` | Build the GoogleTest suite (39 tests) |
-| `OEC_BUILD_SHARED` | `ON` | Build a shared library; `OFF` yields static only |
-
-Compiled with `/W4 /WX` (MSVC) or `-Wall -Wextra -Werror -Wpedantic`.
-
-## API surface
-
-Headers under `include/oeconnect/`. C11.
-
-| Header | Provides |
-|---|---|
-| `frame.h` | Frame header layout, stream/command/ack ids, CRC-16 |
-| `ringbuf.h` | Region layout, SPSC ring attach/acquire/publish/peek/consume |
-| `shm.h` | Named shared-memory create/open/close, cross-platform |
-| `drift.h` | 60-point least-squares sample↔clock fit |
-| `sidecar.h` | Session-discovery JSON read/write |
-| `hello.h` | Protocol version handshake |
-| `wakeup.h` | Cross-platform producer notifications |
-| `types.h`, `version.h` | Status codes, protocol/library versions |
-
-## Dependencies
-
-- libc, and on POSIX: `librt` for `shm_open` and **`pthread`** — the drift fit
-  is mutex-guarded because the reader thread adds points while operator threads
-  read the fit. On Windows this uses `CRITICAL_SECTION` and needs no extra link.
-
-## Notes on the ring buffer
-
-Single-producer / single-consumer, Vyukov-style, wait-free on the hot path. The
-producer rejects incoming writes when the ring is full and preserves slots held
-by the consumer. The `drop_oldest` argument remains for ABI compatibility; it
-does not authorize overwriting a consumer-owned slot.
-
-`oec_region_open()` validates that the header's advertised slot geometry actually
-fits the mapping before any ring is attached — a stale or hostile region cannot
-hand out out-of-bounds offsets.
+The library uses the C runtime and operating-system threading and shared-memory
+APIs. Linux builds also link `librt`; macOS uses the corresponding system APIs.
+See the [build guide](../../docs/build.md) for packaging and GUI builds.

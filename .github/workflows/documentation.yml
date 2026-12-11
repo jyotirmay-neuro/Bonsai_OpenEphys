@@ -1,0 +1,32 @@
+name: documentation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '**/*.md'
+      - 'examples/**'
+      - 'libshared/oeconnect/include/**'
+      - 'tests/golden/v1.0/**'
+      - 'ci/package-user-guide.py'
+      - '.github/workflows/documentation.yml'
+  pull_request:
+    paths:
+      - '**/*.md'
+      - 'examples/**'
+      - 'libshared/oeconnect/include/**'
+      - 'tests/golden/v1.0/**'
+      - 'ci/package-user-guide.py'
+      - '.github/workflows/documentation.yml'
+permissions:
+  contents: read
+jobs:
+  guide:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+      - name: Check local links and build the offline guide
+        run: python ci/package-user-guide.py --output "${{ runner.temp }}/OEconnect-0.1.0-guide.zip"

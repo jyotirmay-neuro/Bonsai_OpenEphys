@@ -43,9 +43,12 @@ def prepare(original, builds, source, output):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(binary)
     docs = HERE.parent
-    guide_files = ("docs/install.md", "docs/status.md", "examples/README.md")
-    rewrite_archive(output / "OEconnect-0.1.0-guide.zip",
-                    {name: (docs / name).read_bytes() for name in guide_files})
+    guide_spec = spec_from_file_location("user_guide", HERE / "package-user-guide.py")
+    guide = module_from_spec(guide_spec)
+    guide_spec.loader.exec_module(guide)
+    guide.package_guide(docs, output / "OEconnect-0.1.0-guide.zip")
+    package_readme = Path("package-bonsai/Bonsai.OEconnect/README.md")
+    shutil.copyfile(docs / package_readme, source / package_readme)
     # Keep tagged bridge code; explicitly apply the current servicing floors.
     project_path = Path("package-bonsai/Bonsai.OEconnect/src/Bonsai.OEconnect/Bonsai.OEconnect.csproj")
     project = ET.parse(source / project_path)

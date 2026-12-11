@@ -1,406 +1,175 @@
-# The OEconnect wire protocol, explained
+# OEconnect protocol reference
 
-This is the **teaching** companion to the protocol. It explains *why* the wire
-format looks the way it does, walks a block of data from the acquisition thread
-to a Bonsai visualizer byte by byte, and gives you the mental model you need to
-debug the bridge or write a new consumer.
+This reference is for custom client authors. For Bonsai setup and workflows,
+see [configuration and usage](configuration.md).
 
-If you just want the frozen field offsets and codes, those live in the source of
-truth — `OEC_PROTOCOL_VERSION_{MAJOR,MINOR}` and the packed structs in
-`libshared/oeconnect/include/oeconnect/` (`frame.h`, `ringbuf.h`, `shm.h`,
-`sidecar.h`, `hello.h`). CI hashes those headers and rejects any layout drift
-that doesn't bump the version. This document paraphrases them; where the two ever
-disagree, **the headers win.**
+OEconnect 0.1.0 uses protocol **1.2**. Data and events flow from Open Ephys to the
+client; commands flow to Open Ephys and receive cookie-matched acknowledgements.
+Packed C definitions are available in
+[frame.h](../libshared/oeconnect/include/oeconnect/frame.h),
+[hello.h](../libshared/oeconnect/include/oeconnect/hello.h) and
+[ringbuf.h](../libshared/oeconnect/include/oeconnect/ringbuf.h).
 
----
+## Frame header
 
-## 1. The one-paragraph model
+Each frame has a 32-byte packed, little-endian header followed by `payload_len`
+bytes. Do not decode transport-slot padding as payload.
 
-Open Ephys produces data; Bonsai consumes it. Commands go the other way. That
-asymmetry is baked into everything below:
-
-```
-        data  (blocks, spikes, TTL events, sync, errors)
-   OE  ───────────────────────────────────────────────▶  Bonsai
-       ◀───────────────────────────────────────────────
-        commands (start/stop recording, TTL, acquisition)
-```
-
-There are **two pipes** carrying the *identical* frame bytes, chosen by where
-Bonsai runs:
-
-| Pipe | When | Latency | Mechanism |
+| Offset | Type | Field | Meaning |
 |---|---|---|---|
-| **Shared memory** | OE and Bonsai on the same machine | Host scheduling dependent | lock-free ring buffers in a mapped region |
-| **ZeroMQ** | different machines, or forced | Network/host dependent | PUB/SUB for data, REQ/REP for commands |
+| 0 | u32 | magic | `0x3143454F`, the bytes `OEC1` |
+| 4 | u8 | version_major | Protocol major version |
+| 5 | u8 | version_minor | Protocol minor version |
+| 6 | u16 | stream_id | Payload type |
+| 8 | u32 | payload_len | Payload byte count |
+| 12 | u64 | sample_index | Sample index associated with this frame |
+| 20 | u64 | host_qpc_ticks | Host monotonic performance-counter ticks |
+| 28 | u16 | flags | Bit 0: continuation; bit 1: preceding data loss |
+| 30 | u16 | crc16 | Payload CRC-16; zero retains the legacy disabled-CRC meaning |
 
-The frame is the same on both. Learn the frame once and you understand both
-transports.
+Validate lengths, version and any nonzero CRC before decoding. Unknown additive
+stream types can be skipped. A different major version is incompatible.
+The CRC is CRC-16/CCITT-FALSE over the payload: polynomial `0x1021`, initial
+value `0xFFFF`, no reflection and no final XOR.
 
----
+## Stream identifiers
 
-## 2. The frame: a 32-byte header, then payload
-
-Every message — a block of neural data, a spike, a command, an acknowledgement —
-is a **frame**: a fixed 32-byte header followed by a variable payload. The header
-is packed and little-endian:
-
-```c
-struct oec_frame_header {
-    uint32_t magic;             // 'O','E','C','1'  → 0x3143454F
-    uint8_t  version_major;     // layout-breaking changes bump this
-    uint8_t  version_minor;     // additive changes bump this
-    uint16_t stream_id;         // what kind of frame this is (§3)
-    uint32_t payload_len;       // bytes that follow the header
-    uint64_t sample_index;      // FPGA sample counter — the authoritative clock
-    uint64_t host_qpc_ticks;    // host performance-counter reading at creation
-    uint16_t flags;             // bit0 = CONTINUATION, bit1 = LOST_DATA
-    uint16_t crc16;             // optional integrity check; 0 if disabled
-};
-```
-
-Why each field earns its place:
-
-- **`magic`** is a sanity gate. If the first four bytes aren't `OEC1`, the
-  receiver is misaligned or reading garbage — it raises `ERROR(BAD_MAGIC)` rather
-  than trusting the rest. Cheap insurance against a desynchronized ring.
-- **`version_major` / `version_minor`** encode the compatibility contract
-  (§7). A consumer that sees a *major* it doesn't know drops the frame; a newer
-  *minor* it doesn't fully understand it accepts and treats the unknown bits as
-  opaque. This is what lets the protocol grow without a flag day.
-- **`stream_id`** is the discriminator. One number tells the consumer whether the
-  payload is a raw block, a spike, a command, or an ack. Everything downstream
-  branches on it.
-- **`sample_index` + `host_qpc_ticks`** are the heart of time sync (§5). *Every*
-  frame carries both clocks so any frame is a synchronization point, not just the
-  periodic `SYNC`.
-- **`flags`** carry two one-bit truths that must travel *with* the data:
-  `LOST_DATA` (a gap happened before this frame) and `CONTINUATION` (this frame
-  spans more than one ring slot).
-
-### Worked example: a 256-channel raw block
-
-At 30 kHz, OE hands the plugin **32 samples per callback** (~1.07 ms of signal).
-For 256 channels of `int16`:
-
-```
-payload = 8 (block subheader) + 32 × 256 × 2  = 16 392 bytes
-frame   = 32 (header) + 16 392                = 16 424 bytes
-```
-
-Comfortably inside one 64 KiB ring slot, one frame per callback, ~940 frames/s.
-Hold onto these numbers — they explain the ring sizing in §6.
-
----
-
-## 3. Stream IDs: what a frame *is*
-
-`stream_id` is the type tag. The full table lives in `frame.h`; the ones you'll
-actually meet:
-
-| ID | Name | Payload, in plain terms |
+| ID | Stream | Payload |
 |---|---|---|
-| `0x01` | `RAW_BLOCK` | A block subheader + `int16` samples, **channel-major** (all of channel 0's samples, then channel 1's…). |
-| `0x02` | `FILTERED_BLOCK` | Same shape as raw; it's the output of a filter node placed upstream in the OE chain. |
-| `0x03` | `SPIKE` | One detected spike: electrode, unit, threshold, waveform. |
-| `0x04` | `TTL_EVENT` | One digital edge: line, rising/falling, board. |
-| `0x10` | `SYNC` | The once-a-second heartbeat carrying clock rates and per-stream geometry. |
-| `0x20` | `CMD` | A command, Bonsai → OE. |
-| `0x21` | `ACK` | The reply to a command, OE → Bonsai. |
-| `0x22` | `ERROR` | A code + human-readable message. |
-| `0x30` | `HELLO` | Version announcement at session start (§8). |
-
-Two design choices worth understanding:
-
-**Channel-major (planar), not interleaved.** A raw block stores
-`[ch0 s0, ch0 s1, … ch0 s31, ch1 s0, …]`. Neuroscience consumers almost always
-want one channel's time series contiguously — for filtering, plotting, spike
-detection. Planar layout means `ToMat` in Bonsai maps the block to an OpenCV
-`Mat` with rows = channels and **zero reshuffling**.
-
-**The block is self-describing.** Each raw/filtered frame begins with an 8-byte
-subheader so a consumer never has to *remember* geometry across frames:
-
-```c
-struct oec_block_subheader {
-    uint16_t n_channels;
-    uint16_t n_samples;
-    uint8_t  dtype;       // 0=int16, 1=float32, 2=int32 (reserved)
-    uint8_t  source_id;   // which OE DataStream produced this
-    uint16_t reserved;
-};
-```
-
-`source_id` matters the moment a rig has more than one stream. A Neuropixels
-probe emits an AP band at 30 kHz *and* an LFP band at 2.5 kHz — different rates,
-different channel counts, different sample clocks. Each is a separate
-**DataStream** with its own `source_id`, and their blocks **interleave** on the
-one data ring. The consumer demultiplexes by `source_id`, and the periodic
-`SYNC` frame carries a small table of
-`{source_id, n_channels, sample_rate_hz}` triples so a subscriber that joined
-late can reconstruct every stream's layout without waiting for the next block of
-each.
-
----
-
-## 4. Shared memory: the local data path
-
-When OE and Bonsai share a machine, the frame never touches a socket. Both
-processes map the same region of memory and hand frames across it through
-**lock-free single-producer/single-consumer (SPSC) ring buffers**.
-
-### 4.1 One region, three rings
-
-```
-region name: copy the exact generated name from the session sidecar
-```
-
-The sidecar identifies both process and node; the region uses a fresh 96-bit nonce — because one GUI
-process can host several OEconnect processors (say, one publishing raw data and
-another a filtered branch), and each must own its own rings. Keying on pid alone
-was an early bug: the second processor attached to the first's region and became
-a phantom second producer.
-
-Inside, three rings, each strictly one writer and one reader:
-
-| Ring | Producer | Consumer | Carries |
-|---|---|---|---|
-| `data_ring` | OE audio thread | Bonsai | raw / filtered / spikes / TTL / sync |
-| `cmd_ring` | Bonsai | OE audio thread | commands, drained atop each `process()` |
-| `ack_ring` | OE audio thread | Bonsai | acknowledgements |
-
-The audio callback produces data and ACKs while acquiring. The idle JUCE timer
-takes over only after callbacks stop. Helpers feed bounded MPSC outboxes. Bonsai
-serializes command posts. Each ring has exactly one producer and consumer.
-
-### 4.2 How the SPSC ring actually works
-
-A ring is a fixed array of `slot_count` slots plus two counters — a producer
-index and a consumer index — living on **separate cache lines** so the two
-threads never fight over the same line (false sharing would silently tax the hot
-path).
-
-Producing a frame:
-
-1. Load the consumer index with **acquire** ordering.
-2. If `producer_idx − consumer_idx == slot_count`, the ring is **full**. Rather
-   than block the audio thread (never acceptable), reject the incoming write and
-   remember to set LOST_DATA on a later published frame. Never advance the
-   consumer index or overwrite a slot it may be reading.
-3. Write the frame into `ring[producer_idx mod slot_count]`.
-4. Publish by storing `producer_idx + 1` with **release** ordering.
-
-The consumer mirrors it: read its index, check for available slots, read the
-slot, then advance its index with release. The acquire/release pair is what makes
-the payload write *happen-before* the index bump the other thread observes — no
-lock in the ring operation. Wakeup notification may enter the kernel. Host
-scheduling and acquisition buffering still determine end-to-end latency.
-
-`slot_count` must be a **power of two** so `mod` is a single bitwise `and`.
-
-### 4.3 Frames bigger than a slot
-
-Most frames fit one 64 KiB slot. When one doesn't, it sets `CONTINUATION` and
-spans up to **four** consecutive slots; beyond that the producer raises
-`ERROR(FRAME_TOO_LARGE)`. The first slot holds the header plus as much payload as
-fits; the rest hold bare payload. The consumer computes the span from the header
-(`ceil((32 + payload_len) / slot_size)`) and **must** confirm the *whole* span is
-published before reassembling — reading a half-written span is the classic torn
-read this check prevents.
-
-Continuation is a shared-memory-only trick. Over ZMQ, one slot maps to one
-message, so a frame must fit a single slot — size the ring with that in mind.
-
-### 4.4 Waking the consumer
-
-The consumer can spin, but spinning wastes power. Each OS offers a cheap wakeup —
-a named event on Windows or a restricted per-user FIFO on Linux/macOS — that the
-producer signals every *K* frames (default 1). The default consumer strategy is
-**adaptive**: busy-spin for ~100 µs (catches the common case with no syscall),
-then fall back to a blocking wait. Best of both: low latency when data is
-flowing, low power when it isn't.
-
-### 4.5 Finding the session: discovery
-
-How does Bonsai know the region name without being told? On startup the plugin
-drops a small **sidecar JSON** in a well-known directory
-(`%TEMP%\oeconnect\sessions\` / `/tmp/oeconnect/sessions/`) naming its region,
-events, ZMQ fallback endpoints, and a heartbeat timestamp; it deletes the file on
-clean shutdown. A Bonsai source with an empty `Endpoint` scans that directory,
-picks the newest session whose heartbeat is fresh within 5 s, and prefers shared
-memory when same-OS, ZMQ otherwise.
-
-The catch: with **several** OEconnect nodes in one chain, "newest live session"
-is ambiguous. Give each Bonsai source an explicit `Endpoint` in that case.
-
----
-
-## 5. Time sync: making two clocks agree to microseconds
-
-The bridge has to answer "what host wall-clock time was this sample acquired?"
-across two independent clocks: the FPGA's sample counter and the host's
-performance counter. They tick at slightly different, drifting rates.
-
-The approach is deliberately simple and robust. Every frame carries a
-`(sample_index, host_qpc_ticks)` pair — a data point relating the two clocks.
-Once per second a `SYNC` frame adds the scale factors (`qpc_freq_hz`,
-`fpga_sample_rate_hz`). The Bonsai side keeps a **60-point sliding ring** of
-those pairs and runs a weighted least-squares regression to fit a line:
-
-```
-qpc_ticks ≈ a · sample_index + b
-```
-
-`a` is the measured ratio of the two clock rates (drift and all); `b` is the
-offset. Invert it and you can map any sample index to a host `DateTimeOffset` —
-which is exactly what the `SampleToHostTime` operator exposes to user workflows.
-
-Because it's a *fit over a window* rather than a single reading, it rides through
-USB hiccups and jitter gracefully. If the fit degrades (residual RMS > 5 µs) the
-window resets and a telemetry counter ticks — but it does **not** raise
-`OnError`, because brief drift glitches are expected, not faults.
-
----
-
-## 6. Sizing the rings
-
-At the default 64 KiB slot, a complete continuous frame has 40 bytes of overhead
-and two bytes per selected channel per sample. Callbacks are split along time to
-fit the slot. This removes the old 1023-channel restriction at 32 samples/block;
-1536-channel reconstruction is covered by tests. One sample across all selected
-channels must still fit, or the plugin reports an oversized frame.
-
-Slot count controls backlog capacity, not a scheduling guarantee. A full ring
-rejects incoming writes and marks a later frame with LOST_DATA. Consumer-owned
-slots remain untouched. Metadata/state frames are paged to stay bounded.
-
----
-
-## 7. Versioning: how the protocol grows without breaking
-
-Everything ships under one SemVer — plugin, NuGet package, and `liboeconnect`
-carry the same version, aligned to the protocol major/minor.
-
-The frame's two version bytes drive runtime behavior:
-
-- **`version_major` mismatch** → the frame is dropped and the consumer raises
-  `ERROR(PROTOCOL_VERSION_MISMATCH)`. Different majors genuinely can't
-  interoperate.
-- **`version_minor` mismatch** → forward-compatible **accept**. A newer minor may
-  add stream IDs, error codes, or fields; older receivers treat what they don't
-  recognize as opaque (log it, keep going). This is why the `ERROR.code` and
-  stream-ID tables are explicitly "additive" — a receiver **must** tolerate an
-  unknown code rather than fail.
-
-CI enforces the contract from the other side: change a layout header without
-bumping the version and the drift gate rejects the commit.
-
----
-
-## 8. HELLO: negotiating up front (protocol v1.1)
-
-Added in v1.1, `HELLO` (stream `0x30`) lets the two ends announce their
-protocol and build versions *before* any data flows, so future minor bumps can be
-negotiated instead of guessed:
-
-```c
-struct oec_hello_body {          // 16 B, packed, little-endian
-    uint16_t protocol_major;     // 1
-    uint16_t protocol_minor;     // 1 this release
-    uint32_t plugin_version;     // (major<<16)|(minor<<8)|patch
-    uint32_t lib_version;
-    uint32_t reserved;
-};
-```
-
-The producer emits one HELLO at `startAcquisition`, before the first block. The
-negotiation is unsurprising: same major+minor is silent; a newer remote minor
-gets an info-log and its unknown fields treated as zero; an older remote minor
-means "don't emit minor-only frames it won't understand"; a different major is
-fatal — consumer stops, producer refuses commands.
-
-The crucial **backward-compat clause**: a v1.0 sender that never emits HELLO is
-still fully conformant, and any receiver that doesn't recognize the HELLO stream
-must route it through its normal discard arm — never error on it. That clause is
-what lets v1.1 code talk to v1.0 code with no special casing.
-
----
-
-## 9. ZeroMQ: the same frame over a socket
-
-The frame format is identical on shared memory and ZeroMQ. Data uses a two-part
-PUB message: a two-byte stream-id topic and the complete frame. A session's SUB
-socket receives streams and routes them to Bonsai operators locally.
-
-REQ/REP replies carry cookie-matched ACKs. Slow commands first reply PENDING;
-terminal completion arrives on the data subscription. The managed pending-ACK
-table is registered before posting so fast replies cannot race registration.
-
-The audio path writes to bounded local rings. Their full condition rejects new
-frames and arms LOST_DATA; the shipper never blocks acquisition on network I/O.
-PUB high-watermark drops are not individually acknowledged by ZeroMQ and cannot
-be counted as exact end-to-end losses. The managed receive queue is also bounded
-and marks locally detected gaps. Network latency depends on the actual hosts.
-
-A 500 ms control heartbeat and two-second timeout support liveness. Disconnects
-reach source OnError. Loopback is unauthenticated by default; a non-loopback bind
-requires the server secret and authorized client public key, and the client
-requires the server public key plus its authorized secret. See configuration.md.
-
----
-
-## 10. The rules that never bend
-
-Three constraints are non-negotiable, and understanding *why* keeps you from
-"optimizing" the bridge into incorrectness:
-
-1. **Bonsai never talks to acquisition-board firmware directly.** Every hardware
-   command and every line read crosses the OEconnect plugin. This keeps the OE
-   recording a complete, authoritative copy of every TTL the bridge ever issued —
-   one source of truth. A "fast direct path" from Bonsai to the FPGA is never an
-   acceptable latency optimization.
-2. **Every ring has one producer and one consumer.** OE data and ACK writing
-   transfers to the idle message timer only after acquisition callbacks stop.
-   Bonsai serializes command posts. Helpers use bounded MPSC outboxes.
-3. **Frame-layout changes require a version bump**, enforced by CI.
-
----
-
-## Where to go next
-
-- **Configure it:** [configuration.md](configuration.md) — every editor option and
-  its compatibility matrix.
-- **Which build for your GUI:** [oe-version-compatibility.md](oe-version-compatibility.md).
-- **What actually works today:** [status.md](status.md).
-- **The frozen field offsets:** the packed structs in
-  `libshared/oeconnect/include/oeconnect/*.h`, which are authoritative over this
-  document.
-
-## 11. Protocol 1.2 additions
-
-The 32-byte frame header is unchanged. Older v1 peers discard unknown streams.
-The authoritative packed layouts are in frame.h; all integers are little-endian.
-
-| Stream | Payload |
+| `0x0001` | RAW_BLOCK | Block subheader followed by channel-major samples |
+| `0x0002` | FILTERED_BLOCK | The same layout, labelled as upstream-filtered data |
+| `0x0003` | SPIKE | Electrode, unit, threshold and waveform |
+| `0x0004` | TTL_EVENT | Line, edge and board identifier |
+| `0x0010` | SYNC | Clock frequency, primary sample rate and optional stream descriptors |
+| `0x0011` | CHANNEL_META | Paged channel names, units, calibration and geometry |
+| `0x0012` | STREAM_CLOCK | Per-source acquisition epoch and clock anchor |
+| `0x0013` | STATE | Paged acquisition and recording state |
+| `0x0020` | CMD | Command identifier, request cookie and arguments |
+| `0x0021` | ACK | Request cookie and command status |
+| `0x0022` | ERROR | Error code and message |
+| `0x0030` | HELLO | Protocol, plugin and library versions |
+
+### Continuous blocks
+
+The payload begins with an 8-byte packed subheader:
+
+| Type | Field |
 |---|---|
-| CHANNEL_META 0x0011 | 22-byte page head: generation u32, source id u8, stream count u8, first/count/total channel u16, OE stream id u16, rate f64. Each 92-byte channel entry contains original index u32, bitVolts f64, UTF-8 name[64] and units[16]. |
-| STREAM_CLOCK 0x0012 | 32 bytes: source u8, acquisition epoch u16, reserved u8, callback sample count u32, QPC frequency u64, rate f64 and Unix UTC nanoseconds u64. Header sample/QPC values are captured together. |
-| STATE 0x0013 | 720-byte head: request cookie u32, generation u32, total/first/count nodes u16, acquiring/recording u8, board[64], prefix[128], parent directory[512]. Up to four 520-byte entries: node id i32, recording number i32, directory[512]. |
+| u16 | n_channels |
+| u16 | n_samples |
+| u8 | dtype: 0 = int16, 1 = float32, 2 = reserved int32 |
+| u8 | source_id |
+| u16 | Acquisition epoch in protocol 1.2; reserved in earlier versions |
 
-Raw block reserved u16 now carries acquisition epoch. Fits are independent per
-source and epoch. Pages commit after a complete generation arrives. Metadata
-replays periodically for late subscribers. State is captured on the message
-thread and sent through a bounded outbox. GUI mode is not writer readiness.
-Strings are NUL-terminated UTF-8, truncated at code-point boundaries to their
-fixed field capacities. Consumers must use header payload_len rather than slot
-padding when decoding. State supports at most 1024 Record Nodes.
+Samples follow in channel-major order: all samples of channel 0, then channel 1,
+and so on. `source_id` identifies a DataStream within this OEconnect session.
+Different sources can have different sample rates and independent sample indices.
 
-Payload CRC-16 is finalized on both transports. Receivers validate nonzero CRC;
-zero retains the legacy optional-CRC meaning. Continuation spans carry one CRC
-over the complete payload. No partial span is published unless capacity for the
-whole span is available. Continuous data normally uses complete single-slot
-frames split along time instead of continuation.
+For example, 256 channels × 32 int16 samples use an 8-byte subheader plus 16,384
+sample bytes. Including the frame header, the frame is 16,424 bytes.
 
-Ongoing shared-memory sessions check known heartbeat freshness every 100 ms.
-A stamp older than five seconds causes source OnError. Legacy zero stamps are
-accepted. Region names are fresh random nonces; do not synthesize them from PIDs.
+Large continuous callbacks split along the sample axis into complete frames,
+retaining all selected channels in each frame. One sample across all selected
+channels must fit the frame capacity.
+
+### Metadata and clocks
+
+`SYNC` starts with a 16-byte head: `qpc_freq_hz` (u64) and the primary sample
+rate (f64). Optional 11-byte descriptors contain source ID (u8), channel count
+(u16) and sample rate (f64).
+
+Protocol 1.2 adds these packed payloads:
+
+| Stream | Layout |
+|---|---|
+| CHANNEL_META | 22-byte head: generation u32, source u8, stream count u8, first/count/total channel u16, OE stream ID u16, rate f64. Each 92-byte entry has original index u32, bitVolts f64, name[64] and units[16]. |
+| STREAM_CLOCK | 32 bytes: source u8, acquisition epoch u16, reserved u8, block sample count u32, QPC frequency u64, rate f64, UTC Unix nanoseconds u64. |
+| STATE | 720-byte head: request cookie u32, generation u32, total/first/count nodes u16, acquiring/recording u8, board[64], prefix[128], parent directory[512]. Up to four 520-byte entries contain node ID i32, recording number i32 and directory[512]. |
+
+Fixed strings are NUL-terminated UTF-8. Assemble all pages of a generation before
+publishing a metadata or state snapshot. Metadata is periodically replayed for
+late subscribers. State supports up to 1024 Record Nodes.
+
+Keep sample-to-clock fits separate for each source and acquisition epoch. Use
+the matching stream's rate and clock anchor; the clocks of different sources
+are not interchangeable. Recording state reports GUI mode rather than writer
+buffering or disk durability.
+
+## Commands and acknowledgements
+
+| Command ID | Command |
+|---|---|
+| `0x0001` | START_RECORD |
+| `0x0002` | STOP_RECORD |
+| `0x0003` | SET_TTL |
+| `0x0004` | PULSE_TTL |
+| `0x0005` | START_ACQ |
+| `0x0006` | STOP_ACQ |
+| `0x0007` | GET_STATE |
+
+ACK statuses are `OK` (0), `PENDING` (1), `COMPLETED` (2), `BUSY` (3),
+`NOT_SUPPORTED` (4), `BAD_ARG` (5), `TIMEOUT` (6) and `INTERNAL` (7).
+An ACK payload contains cookie u32 followed by status u16.
+Correlate replies by cookie and retain pending requests until terminal completion
+or timeout. Register the pending request before sending it. Timeout or client
+cancellation does not undo a command already posted to the GUI.
+
+CMD payloads begin with command ID u16 and cookie u32. SET_TTL arguments are
+line u8 and edge u8. PULSE_TTL adds width in microseconds u32. START_RECORD
+arguments are directory length u16, directory UTF-8 bytes, prefix length u16
+and prefix UTF-8 bytes. The other commands have no arguments. Command frames
+must fit the 4096-byte control slot, including the frame header.
+
+TTL_EVENT payloads contain line u8, edge u8, board ID u8 and one padding byte.
+SPIKE payloads contain electrode u16, unit u16, threshold f32 and int16 waveform
+values; derive the waveform length from the payload byte count.
+
+## Shared-memory transport
+
+Read session descriptions from the system temporary directory under
+`oeconnect/sessions/`. Copy the exact `shm_region` value; region names contain
+random components. The region starts with a 4 KiB header followed by data,
+command and acknowledgement rings. Each ring has one producer and one consumer.
+
+Default data geometry is 256 slots of 64 KiB. Command and ACK rings each have
+64 slots of 4 KiB. Use the SDK's region-size and attachment helpers rather than
+assuming offsets from the defaults. Validate the advertised geometry against
+the mapped region size before reading.
+
+A full ring rejects incoming writes and preserves unread slots. A later frame
+carries `LOST_DATA`. Legacy continuation frames can span up to four slots and
+carry one CRC over the complete payload. Continuous data normally uses complete
+single-slot chunks instead.
+
+Producer notifications reduce polling. Larger wakeup batches may add delay;
+events and ACKs notify immediately. Known heartbeat stamps older than five
+seconds terminate managed sessions; zero stamps remain accepted for legacy peers.
+
+## ZeroMQ transport
+
+Data uses PUB/SUB with two message parts: a two-byte stream-ID topic and the
+complete frame. Commands use REQ/REP. A slow command can reply `PENDING` on the
+command socket and deliver terminal completion through the data subscription.
+Keep both sockets connected.
+
+Bounded queues can drop data under load. ZeroMQ PUB high-watermark drops are not
+individually acknowledged, so gap counters cannot give an exact end-to-end loss
+count. Transport choice does not provide a hard real-time guarantee.
+
+Loopback is unauthenticated by default. A network-reachable bind requires CURVE
+server and authorized-client keys. See [network configuration](configuration.md#connect-over-a-network).
+
+## Version announcement and sample frames
+
+`HELLO` has a 16-byte body: protocol major u16, protocol minor u16, plugin version
+u32, library version u32 and reserved u32. Version integers use
+`(major << 16) | (minor << 8) | patch` for plugin and library versions.
+
+Legacy 1.0 peers can omit HELLO. Newer minor versions add features while retaining
+the version-1 frame header; older clients can skip unfamiliar streams and retain
+their existing feature set. Use matching 1.2 peers for metadata, state and
+per-stream clock features.
+
+[Sample frames](../tests/golden/v1.0/README.md) illustrate the original stream
+payloads. They complement the current packed definitions and do not cover every
+protocol 1.2 addition.

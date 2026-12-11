@@ -1,131 +1,52 @@
 # OEconnect
 
-Bidirectional, low-latency bridge between the Open Ephys GUI and Bonsai-rx.
+OEconnect connects the Open Ephys GUI to Bonsai for live electrophysiology workflows.
+Stream continuous signals, spikes and digital events into Bonsai, then use your
+workflow to control acquisition, recording and TTL events in Open Ephys.
 
-- **Same-host tier:** lock-free shared-memory ring buffers.
-  A full ring rejects incoming writes and reports the gap on subsequent data.
-- **Network tier:** ZeroMQ over loopback or LAN for cross-machine deployments.
-- **Secure by default:** the ZMQ transport binds loopback only; any
-  network-reachable bind requires CURVE authentication or refuses to start.
+Use shared memory when both applications run on the same computer, or
+authenticated ZeroMQ when they run on different computers.
 
-> **Version 0.1.0 uses wire protocol 1.2.** See
-> [compatibility and limitations](docs/status.md) for platform coverage and
-> [configuration](docs/configuration.md) for LAN authentication.
-> Continuous data streaming, recording control, clock sync and TTL output all work
-> end to end. TTL reaches hardware via OE's event bus plus a downstream output
-> plugin (board-agnostic). Spike and TTL-event streams are republished from OE's
-> event bus. The default GUI is 1.1.0; older GUIs use separate builds,
-> see [`docs/oe-version-compatibility.md`](docs/oe-version-compatibility.md).
+## What you can do
 
-## Quick start
+- Visualize and process live channels in Bonsai, with channel names, units and calibration.
+- Subscribe to raw or upstream-filtered signals and detected spikes.
+- Start and stop acquisition and recording from a Bonsai workflow.
+- Send TTL events to Open Ephys and route them through an output plugin to your equipment.
+- Associate samples with per-stream clocks and monitor connection and data-loss indicators.
 
-1. **Download prebuilt binaries** for Windows, Linux or macOS from the
-   [latest release](https://github.com/jyotirmay-neuro/Bonsai_OpenEphys/releases/latest)
-   — no build toolchain needed. (Or [build from source](#build).) Full steps:
-   [`docs/install.md`](docs/install.md#download-prebuilt-binaries).
-2. Copy the OE plugin (`OEconnect.dll` / `.so` / `.bundle`) into the OE GUI
-   `plugins` folder, restart the GUI, and drop the **OEconnect** sink into your
-   signal chain, downstream of an acquisition source.
-3. Install `Bonsai.OEconnect.nupkg` into Bonsai — see [`docs/install.md`](docs/install.md).
-4. Start acquisition in OE. In Bonsai, build:
+## Get started
 
-   ```
-   RawSamples  →  ToMat  →  (right-click ToMat → Visualizer)
-   ```
+1. Download the plugin for your operating system and
+   [Bonsai.OEconnect.0.1.0.nupkg](https://github.com/jyotirmay-neuro/Bonsai_OpenEphys/releases/download/v0.1.0/Bonsai.OEconnect.0.1.0.nupkg)
+   from the [release page](https://github.com/jyotirmay-neuro/Bonsai_OpenEphys/releases/latest).
+2. Follow the [installation guide](docs/install.md) to install the Open Ephys plugin
+   and add the package to Bonsai.
+3. Place **OEconnect** downstream of your source in Open Ephys and start acquisition.
+4. In Bonsai, connect `RawSamples → ToMat`, run the workflow, and open the
+   `ToMat` visualizer. Leave `Endpoint` empty for a single local session.
 
-   Leave `Endpoint` empty and Bonsai auto-discovers the running session.
+The plugin downloads include variants for **Open Ephys GUI 1.1.0** (`api-v10`)
+and **0.6.7** (`api-v8`). The usual Bonsai desktop setup is **Windows x64**.
+See [platform requirements](docs/status.md) before choosing another host.
 
-Option-by-option walkthrough, including which settings are compatible with which:
-[`docs/configuration.md`](docs/configuration.md).
+## Choose a workflow
 
-## How it works
-
-Data always flows **OE → Bonsai**; commands always flow **Bonsai → OE**. Bonsai
-never talks to acquisition-board firmware directly — every hardware action
-crosses the plugin, so the OE recording captures the bridge's output events.
-
-The wire format is a frozen, authoritative v1 protocol that all three artifacts
-(`liboeconnect`, the OE plugin, the Bonsai package) conform to; the protocol
-version lives in `OEC_PROTOCOL_VERSION_{MAJOR,MINOR}` (`version.h`) and CI gates
-any drift in the frame/ring/shm/sidecar headers. For the full walkthrough — frame
-layout, the lock-free rings, clock sync, and the ZMQ path — see
-[`docs/wire-protocol-explained.md`](docs/wire-protocol-explained.md).
-
-## Repository layout
-
-```
-libshared/oeconnect/               ← C ABI shared library (frames, rings, drift)
-plugin-openephys/OEconnect/        ← C++/JUCE plugin for the OE GUI
-package-bonsai/Bonsai.OEconnect/   ← .NET Bonsai package
-examples/                          ← OE signal chains + Bonsai workflows
-docs/                              ← installation, configuration, compatibility
-ci/                                ← CI helper scripts
-```
-
-## Build
-
-Windows: Visual Studio C++ build tools (2022 or newer), CMake and .NET SDK 10.
-The plugin script uses CMake's installed toolchain; `-Generator` can select one
-explicitly. On Linux/macOS, use `build-oe-plugin.sh` with GCC/Clang and the
-Open Ephys GUI's platform dependencies.
-Managed targets are .NET Framework 4.7.2, .NET 8 and .NET 10 LTS.
-
-Start from a recursive Git clone; GitHub's source ZIP does not contain the GUI
-submodule:
-
-```sh
-git clone --recurse-submodules https://github.com/jyotirmay-neuro/Bonsai_OpenEphys.git
-cd Bonsai_OpenEphys
-```
-
-**OE plugin** — two stages: build the GUI once, then the plugin against it.
-
-```powershell
-git submodule update --init --recursive
-cd plugin-openephys/OEconnect
-pwsh ./build-oe-plugin.ps1 -Config Release
-# -> dist-oe-plugin/api-v10/OEconnect.dll
-```
-
-**Bonsai package** — bundles the native `oeconnect.dll`, so build that first.
-
-```powershell
-cmake -S libshared/oeconnect -B libshared/oeconnect/build
-cmake --build libshared/oeconnect/build --config Release
-dotnet pack package-bonsai/Bonsai.OEconnect/src/Bonsai.OEconnect/Bonsai.OEconnect.csproj `
-        -c Release -o dist/nupkg
-# -> dist/nupkg/Bonsai.OEconnect.<version>.nupkg
-```
-
-Per-subsystem detail:
-[libshared](libshared/oeconnect/README.md) ·
-[plugin](plugin-openephys/OEconnect/README.md) ·
-[package](package-bonsai/Bonsai.OEconnect/README.md)
-
-## Tests
-
-```powershell
-# C core (39 tests)
-cmake -S libshared/oeconnect -B libshared/oeconnect/build -DOEC_BUILD_TESTS=ON
-cmake --build libshared/oeconnect/build --config Release
-ctest --test-dir libshared/oeconnect/build -C Release --output-on-failure
-
-# Plugin (33 tests)
-cmake -S plugin-openephys/OEconnect -B plugin-openephys/OEconnect/build -DOEC_PLUGIN_BUILD_TESTS=ON
-cmake --build plugin-openephys/OEconnect/build --config Release
-ctest --test-dir plugin-openephys/OEconnect/build -C Release --output-on-failure
-
-# Bonsai package (51 tests per target, including the required synthetic round trip)
-dotnet test --project package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests/Bonsai.OEconnect.Tests.csproj -c Release -f net10.0
-```
-
-## Documentation
-
-| Document | Purpose |
+| Task | Guide |
 |---|---|
-| [docs/status.md](docs/status.md) | **What actually works today.** Start here. |
-| [docs/wire-protocol-explained.md](docs/wire-protocol-explained.md) | The wire protocol explained end to end — frame, rings, sync, ZMQ |
-| [docs/oe-version-compatibility.md](docs/oe-version-compatibility.md) | Which OE GUI versions and boards are supported, and why |
-| [docs/configuration.md](docs/configuration.md) | Every option, compatibility matrix, troubleshooting |
-| [docs/perf/closed_loop_latency.md](docs/perf/closed_loop_latency.md) | Latency measurement procedure |
-| [docs/install.md](docs/install.md) | Installing the built artifacts |
+| Install or update OEconnect | [Installation](docs/install.md) |
+| Select channels, calibrate signals or control recording | [Configuration and usage](docs/configuration.md) |
+| Run a supplied Bonsai workflow | [Examples](examples/README.md) |
+| Connect two computers | [Network setup](docs/configuration.md#connect-over-a-network) |
+| Choose a plugin for your GUI | [Open Ephys versions](docs/oe-version-compatibility.md) |
+| Measure closed-loop timing on your setup | [Latency measurement](docs/perf/closed_loop_latency.md) |
+| Build a plugin or package from source | [Build instructions](docs/build.md) |
+| Write a custom client | [Native SDK](libshared/oeconnect/README.md) and [protocol reference](docs/wire-protocol-explained.md) |
+
+OEconnect forwards the signals and events available at its position in the Open
+Ephys chain. Add a spike detector upstream for spike events and an output plugin
+downstream for physical TTL output. Recording state reports the GUI's requested
+mode; confirm that recording has begun before relying on the first marker.
+
+[Release notes](docs/release-notes/0.1.0.md) · [License](LICENSE) ·
+[Report a problem](https://github.com/jyotirmay-neuro/Bonsai_OpenEphys/issues)
