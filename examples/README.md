@@ -1,48 +1,48 @@
-# OEconnect example workflows
+# Example workflows
 
-Each `.bonsai` file opens in the Bonsai-rx editor once `Bonsai.OEconnect` is
-installed (see [`docs/install.md`](../docs/install.md)).
+Install [Bonsai.OEconnect](../docs/install.md), then open a `.bonsai` file in the
+Bonsai editor. Start acquisition in Open Ephys before running data workflows.
+The examples use an empty `Endpoint` to select the newest local session; set an
+explicit endpoint if you have more than one OEconnect node.
 
-| Workflow | Demonstrates | Runs today? |
+| Workflow | Purpose | Before running |
 |---|---|---|
-| `lfp_band_visualization.bonsai` | `RawSamples → ToMat`, visualize and write to disk | **Yes** |
-| `multi_subscriber_data_split.bonsai` | Several operators sharing one auto-discovered session | **Yes** |
-| `record_with_ttl_marker.bonsai` | Start OE recording from Bonsai; emit TTL markers every 5 s | **Yes** — markers land on OE's event bus; add an output plugin for a physical line |
-| `closed_loop_spike_triggered_stim.bonsai` | Threshold a unit, pulse TTL line 2 | **Yes** — put a Spike Detector upstream of OEconnect in the OE chain, and an output plugin downstream |
+| [lfp_band_visualization.bonsai](lfp_band_visualization.bonsai) | Convert filtered blocks to a matrix for visualization and file output. | Put a filter upstream, set Stream label to Filtered, choose the required channels, and check the writer's output path. |
+| [multi_subscriber_data_split.bonsai](multi_subscriber_data_split.bonsai) | Receive several data types through one shared session. | Enable the corresponding streams in OEconnect. |
+| [record_with_ttl_marker.bonsai](record_with_ttl_marker.bonsai) | Request recording at workflow start and send a 2 ms marker on line 0 every 5 seconds. | Configure a downstream Record Node and, for a physical signal, an output plugin. |
+| [closed_loop_spike_triggered_stim.bonsai](closed_loop_spike_triggered_stim.bonsai) | Send a 5 ms pulse on line 2 for spikes from electrode 12, unit 3. | Add a detector or sorter upstream, then change the electrode, unit and output line to suit your setup. |
 
-> Remaining caveats are tracked in [`docs/status.md`](../docs/status.md). Two
-> things to get right in the OE signal chain: reaching a *physical* TTL line needs
-> an output plugin (Acq Board Output / Arduino Output / Pulse Pal) **downstream**
-> of OEconnect, and the `Spikes` node needs a Spike Detector **upstream** of it —
-> OEconnect forwards OE's event bus, it does not detect spikes itself.
+## Display a signal
 
-## Starting point
+For a minimal first workflow, connect `RawSamples → ToMat` and open the `ToMat`
+visualizer. For microvolts, insert `ToMicrovolts` before `ToMat`.
 
-If you just want to confirm the bridge is live, the smallest useful workflow is:
+An Open Ephys chain for upstream-filtered signals is:
 
-```
-RawSamples  →  ToMat  →  (right-click ToMat → Visualizer)
+```text
+Source → Bandpass Filter → OEconnect → Record Node
 ```
 
-Leave `Endpoint` empty; Bonsai auto-discovers the running OE session. Add an
-`OpenEphysSession` node to watch `FrameCount` climb and `DropCount` stay at zero.
+If you set OEconnect's **Stream label** to `Filtered`, select `FilteredSamples`
+in Bonsai. OEconnect forwards the incoming data; it does not perform the filter.
 
-## OE signal chain
+## Recording and stimulation examples
 
-Workflows needing OE-side setup ship a matching `*.openephys.xml`, loaded via
-*File → Load Signal Chain* in the OE GUI.
+The recording example has separate startup and periodic-marker branches. Its
+first marker occurs after five seconds, which is an example interval rather
+than a recording-readiness check. Confirm that the Record Node is writing
+samples before relying on a marker, and stop recording explicitly when finished.
 
-The recommended chain places OEconnect after any filtering you want mirrored to
-Bonsai, and keeps a Record Node downstream:
+The spike example selects existing spike events; it does not detect spikes.
+TTL commands produce Open Ephys events. Route those events through an output
+plugin to drive a physical connector, and keep a Record Node downstream to
+capture them. Configure routing and pulse limits for your equipment before
+running a stimulation workflow.
 
-```
-[Acq Source] → [Bandpass] → [OEconnect] → [Record Node]
-```
+The accompanying [closed-loop chain schematic](closed_loop_spike_triggered_stim.openephys.xml)
+shows the processor order for the spike example. It is a schematic, rather than
+a GUI settings file: create the chain in Open Ephys using your installed source,
+detector and output plugins, then save it through the GUI.
 
-OEconnect is a sink and does not modify the samples passing through it. The
-Record Node is the **independent backup recording**: if Bonsai or the bridge
-crashes mid-experiment, the OE recording remains a complete copy.
-
-> Note: OEconnect does **not** filter. Setting **Stream label** to `Filtered` republishes
-> whatever the upstream chain already produced, which is why the Bandpass sits
-> *before* it.
+See [configuration and usage](../docs/configuration.md) for channel selection,
+recording control and troubleshooting.
