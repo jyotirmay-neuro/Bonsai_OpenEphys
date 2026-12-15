@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WorkflowBuilder Version="2.9.3" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:oec="clr-namespace:Bonsai.OEconnect.Operators;assembly=Bonsai.OEconnect" xmlns="https://bonsai-rx.org/2018/workflow">
+  <Workflow>
+    <Nodes>
+      <Expression xsi:type="Annotation">
+        <Name>02 - View the raw signal</Name>
+        <Text><![CDATA[Shows the live signal in microvolts.
+
+Run, then double-click **ToMat** to open the waveform view (rows = channels). Set **SourceId** on RawSamples to pick one stream of a multi-stream source; -1 receives all.]]></Text>
+      </Expression>
+      <Expression xsi:type="Combinator">
+        <Combinator xsi:type="oec:RawSamples">
+          <oec:Endpoint />
+          <oec:SourceId>0</oec:SourceId>
+        </Combinator>
+      </Expression>
+      <Expression xsi:type="Combinator">
+        <Combinator xsi:type="oec:ToMicrovolts" />
+      </Expression>
+      <Expression xsi:type="Combinator">
+        <Combinator xsi:type="oec:ToMat" />
+      </Expression>
+    </Nodes>
+    <Edges>
+      <Edge From="1" To="2" Label="Source1" />
+      <Edge From="2" To="3" Label="Source1" />
+    </Edges>
+  </Workflow>
+</WorkflowBuilder>

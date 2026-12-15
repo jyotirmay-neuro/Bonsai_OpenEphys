@@ -1,7 +1,7 @@
 # Bonsai.OEconnect
 
 Bonsai operators for live electrophysiology data and control through the
-OEconnect plugin for Open Ephys.
+BonLink plugin for Open Ephys.
 
 Receive continuous samples, spikes and digital events; convert signals to
 calibrated units; and control acquisition, recording and TTL events from a
@@ -29,7 +29,7 @@ OpenCV visualizers or a Bonsai editor.
 
 ## First workflow
 
-Place OEconnect downstream of your source in Open Ephys and start acquisition.
+Place BonLink downstream of your source in Open Ephys and start acquisition.
 In Bonsai, connect:
 
 ```text
@@ -54,13 +54,14 @@ microvolts. Matrix rows are channels and columns are samples.
 
 For continuous sources, `SourceId = -1` receives all DataStreams. Select a
 specific stream using its metadata identifier. Use explicit endpoints for
-multiple OEconnect nodes or a remote session.
+multiple BonLink nodes or a remote session.
 
 Command operators pass their input downstream after completion is acknowledged.
 Recording state reflects the GUI's requested mode; check that recording has
 begun before relying on the first marker. Spikes need an upstream detector.
 Physical TTL needs a compatible downstream output plugin.
 
-[Configuration and usage](https://github.com/jyotirmay-neuro/Bonsai_OpenEphys/blob/main/docs/configuration.md)
+[Node reference](https://github.com/jyotirmay-neuro/Bonsai_OpenEphys/blob/main/docs/bonsai-nodes.md)
+· [Configuration and usage](https://github.com/jyotirmay-neuro/Bonsai_OpenEphys/blob/main/docs/configuration.md)
 · [Example workflows](https://github.com/jyotirmay-neuro/Bonsai_OpenEphys/tree/main/examples)
 · [Report a problem](https://github.com/jyotirmay-neuro/Bonsai_OpenEphys/issues)

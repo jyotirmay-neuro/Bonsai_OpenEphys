@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WorkflowBuilder Version="2.9.3" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:oec="clr-namespace:Bonsai.OEconnect.Operators;assembly=Bonsai.OEconnect" xmlns="https://bonsai-rx.org/2018/workflow">
+  <Workflow>
+    <Nodes>
+      <Expression xsi:type="Annotation">
+        <Name>06 - Recording control test</Name>
+        <Text><![CDATA[Press **Start**: Open Ephys starts recording. Press **Stop**: it stops.
+
+The node's output shows the recording folder and recording number. Acquisition must already be running in Open Ephys.]]></Text>
+      </Expression>
+      <Expression xsi:type="Combinator">
+        <Combinator xsi:type="oec:RecordWhileRunning">
+          <oec:Endpoint />
+          <oec:Directory />
+          <oec:Prefix>bonsai_test_</oec:Prefix>
+          <oec:Timeout>PT10S</oec:Timeout>
+        </Combinator>
+      </Expression>
+      <Expression xsi:type="Combinator">
+        <Combinator xsi:type="oec:RecordingStates">
+          <oec:Endpoint />
+        </Combinator>
+      </Expression>
+    </Nodes>
+    <Edges />
+  </Workflow>
+</WorkflowBuilder>

@@ -8,19 +8,14 @@ namespace Bonsai.OEconnect.Operators;
 
 [Combinator]
 [Description(
-    "Streams continuous broadband samples from OpenEphys, one or more RawBlocks per " +
-    "DataStream per acquisition callback. Large callbacks are split by sample. A " +
-    "multi-stream source (Neuropixels AP 30 kHz + LFP 2.5 kHz) interleaves blocks " +
-    "with different SourceId, channel counts and sample clocks - filter on SourceId " +
-    "to isolate one, and look it up in SyncPoints.Streams for its rate. Samples are int16 " +
-    "ADC counts in channel-major order. ToMicrovolts uses channel calibration " +
-    "and units; ToMat enables Bonsai.Dsp visualization. Decoded blocks own their " +
-    "storage and remain valid after OnNext returns.")]
+    "Live continuous signal from Open Ephys, as blocks of samples (all selected channels " +
+    "x a few ms). Values are raw ADC counts: add ToMicrovolts for µV, then ToMat to plot " +
+    "or process with Bonsai.Dsp. Receives what BonLink sends with Stream label = Raw.")]
 [WorkflowElementCategory(ElementCategory.Source)]
 public class RawSamples : SessionSource<RawBlock>
 {
     [DefaultValue(-1)]
-    [Description("Open Ephys stream source id to receive. Use -1 to receive all streams.")]
+    [Category("Data"), Description(CommonText.SourceId)]
     public int SourceId { get; set; } = -1;
 
     public IObservable<RawBlock> Process()

@@ -32,7 +32,7 @@ $harnessSource = [Security.SecurityElement]::Escape((Join-Path $PSScriptRoot 'Gu
     <AssemblyName>Bonsai.OEconnect.Tests</AssemblyName><Nullable>enable</Nullable>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems><NoWarn>NU1701</NoWarn>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="$productionProject" /><Compile Include="$harnessSource" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="$productionProject" /><PackageReference Include="Bonsai.System" Version="2.9.3" /><PackageReference Include="System.Reactive.Linq" Version="6.0.1" /><Compile Include="$harnessSource" /></ItemGroup>
 </Project>
 "@ | Set-Content -LiteralPath (Join-Path $projectDir 'Harness.csproj') -Encoding utf8
 & $Dotnet build (Join-Path $projectDir 'Harness.csproj') -c Release --nologo 2>&1 |

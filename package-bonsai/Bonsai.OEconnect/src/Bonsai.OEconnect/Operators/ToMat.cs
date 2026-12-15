@@ -13,12 +13,10 @@ namespace Bonsai.OEconnect.Operators;
 /// </summary>
 [Combinator]
 [Description(
-    "Converts a RawBlock into an OpenCV Mat (rows = channels, cols = samples, " +
-    "depth = S16) so it can be plotted or processed by the Bonsai.Dsp operators. " +
-    "This is the node to attach a visualizer to: right-click it and choose a " +
-    "matrix/waveform visualizer to watch the signal live. The Mat owns a fresh " +
-    "copy. RawBlock values are int16 ADC counts; pass through ToMicrovolts first " +
-    "for an F64 matrix in microvolts.")]
+    "Turns a block into a matrix (rows = channels, columns = samples) that Bonsai can " +
+    "plot and process with Bonsai.Dsp nodes. Attach a visualizer here to watch the " +
+    "signal live. Input: RawSamples/FilteredSamples (16-bit ADC counts) or " +
+    "ToMicrovolts/ToPhysicalUnits (64-bit floating point).")]
 [WorkflowElementCategory(ElementCategory.Transform)]
 public class ToMat
 {

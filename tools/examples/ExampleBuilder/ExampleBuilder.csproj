@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Generates, validates and runs the workflows in examples/.
+    Runs on .NET Framework, like the Bonsai 2.9 editor, so it loads exactly what
+    Bonsai loads. See tools/examples/README.md.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>11.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <NoWarn>$(NoWarn);NU1701</NoWarn>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Bonsai.Core" Version="2.9.3" />
+    <PackageReference Include="Bonsai.Dsp" Version="2.9.3" />
+    <PackageReference Include="Bonsai.System" Version="2.9.3" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="OpenCV.Net.runtime.win-x64" Version="2.4.13" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="$(NuGetPackageRoot)opencv.net.runtime.win-x64/2.4.13/runtimes/win-x64/native/vc14/bin/opencv_core2413.dll"
+          Link="opencv_core2413.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(NuGetPackageRoot)opencv.net.runtime.win-x64/2.4.13/runtimes/win-x64/native/vc14/bin/opencv_imgproc2413.dll"
+          Link="opencv_imgproc2413.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\package-bonsai\Bonsai.OEconnect\src\Bonsai.OEconnect\Bonsai.OEconnect.csproj" />
+  </ItemGroup>
+</Project>

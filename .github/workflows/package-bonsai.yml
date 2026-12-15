@@ -30,7 +30,7 @@ jobs:
         run: |
           cmake -S libshared/oeconnect -B libshared/oeconnect/build -DCMAKE_BUILD_TYPE=Release -DOEC_BUILD_TESTS=OFF
           cmake --build libshared/oeconnect/build --config Release --parallel
-          cmake -S plugin-openephys/OEconnect -B build-plugin -DCMAKE_BUILD_TYPE=Release -DOEC_PLUGIN_BUILD_TESTS=ON
+          cmake -S plugin-openephys/BonLink -B build-plugin -DCMAKE_BUILD_TYPE=Release -DOEC_PLUGIN_BUILD_TESTS=ON
           cmake --build build-plugin --config Release --target oec_plugin_synth --parallel
       - name: Require integration harness
         shell: pwsh
@@ -73,7 +73,7 @@ jobs:
         run: |
           cmake -S libshared/oeconnect -B libshared/oeconnect/build -DOEC_BUILD_TESTS=OFF
           cmake --build libshared/oeconnect/build --config Release --parallel
-          cmake -S plugin-openephys/OEconnect -B build-plugin -DOEC_PLUGIN_BUILD_TESTS=ON
+          cmake -S plugin-openephys/BonLink -B build-plugin -DOEC_PLUGIN_BUILD_TESTS=ON
           cmake --build build-plugin --config Release --target oec_plugin_synth --parallel
       - name: Build net10 tests
         run: dotnet build package-bonsai/Bonsai.OEconnect/tests/Bonsai.OEconnect.Tests/Bonsai.OEconnect.Tests.csproj -c Release -f net10.0

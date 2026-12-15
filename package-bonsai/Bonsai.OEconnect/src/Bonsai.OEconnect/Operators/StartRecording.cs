@@ -1,4 +1,6 @@
 using System;
+using System.Xml;
+using System.Xml.Serialization;
 using System.ComponentModel;
 using System.Reactive.Linq;
 using Bonsai;
@@ -9,32 +11,34 @@ namespace Bonsai.OEconnect.Operators;
 
 [Combinator]
 [Description(
-    "Tells OpenEphys to start recording, once per element received, and passes the " +
-    "element through after terminal acknowledgement. The request runs on the GUI " +
-    "message thread and targets every Record Node. GUI recording mode can precede " +
-    "background writer readiness; acknowledgement does not certify file durability.")]
+    "Presses Record in Open Ephys each time an input arrives (all Record Nodes), then " +
+    "passes the input on once Open Ephys confirms. Acquisition must be running. To record " +
+    "for exactly as long as the workflow runs, use RecordWhileRunning instead.")]
 [WorkflowElementCategory(ElementCategory.Sink)]
 public class StartRecording
 {
-    [Description(
-        "Which OE session to command. Empty = auto-discovery (newest live " +
-        "plugin). Otherwise \"shm://...\" or \"tcp://host:5557|tcp://host:5558\".")]
+    [Category("Connection"), Description(CommonText.Endpoint)]
     public string Endpoint { get; set; } = string.Empty;
 
-    [Description(
-        "Recording root directory, resolved on the OpenEphys machine - not " +
-        "Bonsai's filesystem. Applied to every Record Node in the chain. Leave " +
-        "empty to keep whatever directory the OE GUI is already configured with.")]
+    [Category("Recording")]
+    [Description("Folder on the Open Ephys computer that recordings go into. Empty keeps the folder set in Open Ephys.")]
     public string Directory { get; set; } = string.Empty;
 
-    [Description(
-        "Text prepended to the recording directory name. OpenEphys has no " +
-        "per-file prefix: it names recordings <prepend><base><append>, and this " +
-        "sets the prepend text. Leave empty to keep the OE GUI's naming settings.")]
+    [Category("Recording")]
+    [Description("Text put in front of the recording folder name (Open Ephys \"prepend\" text). Empty keeps the Open Ephys setting.")]
     public string Prefix { get; set; } = string.Empty;
 
-    [Description("Maximum time to wait for the command to complete.")]
+    [Category("Connection"), Description(CommonText.Timeout)]
+    [XmlIgnore]
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>XML form of <see cref="Timeout"/>; TimeSpan itself does not serialize.</summary>
+    [Browsable(false), XmlElement(nameof(Timeout))]
+    public string TimeoutXml
+    {
+        get => XmlConvert.ToString(Timeout);
+        set => Timeout = XmlConvert.ToTimeSpan(value);
+    }
 
     public IObservable<TSource> Process<TSource>(IObservable<TSource> source) =>
         CommandOperator.Send(source, Endpoint, OecCmds.StartRecord,

@@ -52,7 +52,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - run: cmake -S plugin-openephys/OEconnect -B build-plugin-tests -DCMAKE_BUILD_TYPE=Release -DOEC_PLUGIN_BUILD_TESTS=ON
+      - run: cmake -S plugin-openephys/BonLink -B build-plugin-tests -DCMAKE_BUILD_TYPE=Release -DOEC_PLUGIN_BUILD_TESTS=ON
       - run: cmake --build build-plugin-tests --config Release --parallel
       - run: ctest --test-dir build-plugin-tests -C Release --output-on-failure --no-tests=error
 
@@ -112,18 +112,18 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-10 g++-10
-          chmod +x plugin-openephys/OEconnect/external/plugin-GUI/Resources/Scripts/install_linux_dependencies.sh
-          sudo plugin-openephys/OEconnect/external/plugin-GUI/Resources/Scripts/install_linux_dependencies.sh
+          chmod +x plugin-openephys/BonLink/external/plugin-GUI/Resources/Scripts/install_linux_dependencies.sh
+          sudo plugin-openephys/BonLink/external/plugin-GUI/Resources/Scripts/install_linux_dependencies.sh
 
       - name: Build plugin (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        working-directory: plugin-openephys/OEconnect
+        working-directory: plugin-openephys/BonLink
         run: ./build-oe-plugin.ps1 -Config Release
 
       - name: Build plugin (Linux)
         if: runner.os == 'Linux'
-        working-directory: plugin-openephys/OEconnect
+        working-directory: plugin-openephys/BonLink
         env: { CC: gcc-10, CXX: g++-10 }
         run: |
           chmod +x build-oe-plugin.sh
@@ -131,7 +131,7 @@ jobs:
 
       - name: Build plugin (macOS)
         if: runner.os == 'macOS'
-        working-directory: plugin-openephys/OEconnect
+        working-directory: plugin-openephys/BonLink
         run: |
           chmod +x build-oe-plugin.sh
           ./build-oe-plugin.sh --config Release
@@ -142,14 +142,14 @@ jobs:
       - name: Build plugin v8 (Windows, GUI 0.6.x)
         if: runner.os == 'Windows'
         shell: pwsh
-        working-directory: plugin-openephys/OEconnect
+        working-directory: plugin-openephys/BonLink
         run: |
           git clone --depth 1 --branch v0.6.7 --recurse-submodules https://github.com/open-ephys/plugin-GUI.git "$env:RUNNER_TEMP/plugin-GUI-v8"
           ./build-oe-plugin.ps1 -Config Release -GuiDir "$env:RUNNER_TEMP/plugin-GUI-v8"
 
       - name: Build plugin v8 (Linux, GUI 0.6.x)
         if: runner.os == 'Linux'
-        working-directory: plugin-openephys/OEconnect
+        working-directory: plugin-openephys/BonLink
         env: { CC: gcc-10, CXX: g++-10 }
         run: |
           # 0.6.x uses JUCE 6, whose WebBrowser component needs webkit2gtk-4.0;
@@ -160,15 +160,15 @@ jobs:
 
       - name: Build plugin v8 (macOS, GUI 0.6.x)
         if: runner.os == 'macOS'
-        working-directory: plugin-openephys/OEconnect
+        working-directory: plugin-openephys/BonLink
         run: |
           git clone --depth 1 --branch v0.6.7 --recurse-submodules https://github.com/open-ephys/plugin-GUI.git "$RUNNER_TEMP/plugin-GUI-v8"
           ./build-oe-plugin.sh --config Release --gui-dir "$RUNNER_TEMP/plugin-GUI-v8"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: OEconnect-plugin-${{ runner.os }}
-          path: plugin-openephys/OEconnect/dist-oe-plugin/**
+          name: BonLink-plugin-${{ runner.os }}
+          path: plugin-openephys/BonLink/dist-oe-plugin/**
           if-no-files-found: error
 
   # Bonsai NuGet package with the native lib for all three OS embedded.
@@ -241,9 +241,9 @@ jobs:
       - name: Bundle release assets
         run: |
           mkdir -p release
-          ( cd artifacts/OEconnect-plugin-Linux   && zip -r ../../release/OEconnect-plugin-linux.zip   . )
-          ( cd artifacts/OEconnect-plugin-Windows && zip -r ../../release/OEconnect-plugin-windows.zip . )
-          ( cd artifacts/OEconnect-plugin-macOS   && zip -r ../../release/OEconnect-plugin-macos.zip   . )
+          ( cd artifacts/BonLink-plugin-Linux   && zip -r ../../release/BonLink-plugin-linux.zip   . )
+          ( cd artifacts/BonLink-plugin-Windows && zip -r ../../release/BonLink-plugin-windows.zip . )
+          ( cd artifacts/BonLink-plugin-macOS   && zip -r ../../release/BonLink-plugin-macos.zip   . )
           cp artifacts/Bonsai.OEconnect-nupkg/*.nupkg release/
           for dir in artifacts/liboeconnect-*; do
             name=$(basename "$dir")

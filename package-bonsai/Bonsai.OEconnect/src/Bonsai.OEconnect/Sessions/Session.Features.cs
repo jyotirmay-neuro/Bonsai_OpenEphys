@@ -22,6 +22,13 @@ public sealed partial class Session
     public RecordingState? Recording => Volatile.Read(ref _recordingState);
     private double _estimatedLagMs = double.NaN;
     public double EstimatedLagMs => Volatile.Read(ref _estimatedLagMs);
+    private readonly long[] _nextSample = NewSampleTable();
+    private static long[] NewSampleTable() { var table = new long[256]; for (int i = 0; i < table.Length; ++i) table[i] = -1; return table; }
+    /// <summary>Sample number that follows the newest continuous block received
+    /// for this stream, or -1 before any block arrived.</summary>
+    internal long NextSampleIndex(byte sourceId) => Volatile.Read(ref _nextSample[sourceId]);
+    internal double SampleRate(byte sourceId) =>
+        Array.Find(Volatile.Read(ref _descriptors), d => d.SourceId == sourceId)?.SampleRateHz ?? double.NaN;
     private uint _metadataGeneration;
     private readonly Dictionary<byte, ChannelPage> _channelPages = new();
     private readonly Dictionary<byte, ClockFit> _clockFits = new();

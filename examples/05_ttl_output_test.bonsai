@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WorkflowBuilder Version="2.9.3" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:rx="clr-namespace:Bonsai.Reactive;assembly=Bonsai.Core" xmlns:oec="clr-namespace:Bonsai.OEconnect.Operators;assembly=Bonsai.OEconnect" xmlns="https://bonsai-rx.org/2018/workflow">
+  <Workflow>
+    <Nodes>
+      <Expression xsi:type="Annotation">
+        <Name>05 - TTL output test</Name>
+        <Text><![CDATA[Sends a 100 ms pulse on TTL line 0 once per second.
+
+The pulses are Open Ephys events (see them in a Record Node or the LFP Viewer's event overlay). For a real electrical pulse add an output plugin after BonLink (Acq Board Output, Arduino Output) or turn on **Board trigger**.]]></Text>
+      </Expression>
+      <Expression xsi:type="Combinator">
+        <Combinator xsi:type="rx:Timer">
+          <rx:DueTime>PT0S</rx:DueTime>
+          <rx:Period>PT1S</rx:Period>
+        </Combinator>
+      </Expression>
+      <Expression xsi:type="Combinator">
+        <Combinator xsi:type="oec:PulseTtl">
+          <oec:Endpoint />
+          <oec:Line>0</oec:Line>
+          <oec:WidthMicroseconds>100000</oec:WidthMicroseconds>
+          <oec:Timeout>PT10S</oec:Timeout>
+        </Combinator>
+      </Expression>
+    </Nodes>
+    <Edges>
+      <Edge From="1" To="2" Label="Source1" />
+    </Edges>
+  </Workflow>
+</WorkflowBuilder>

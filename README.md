@@ -22,7 +22,7 @@ authenticated ZeroMQ when they run on different computers.
    from the [release page](https://github.com/jyotirmay-neuro/Bonsai_OpenEphys/releases/latest).
 2. Follow the [installation guide](docs/install.md) to install the Open Ephys plugin
    and add the package to Bonsai.
-3. Place **OEconnect** downstream of your source in Open Ephys and start acquisition.
+3. Place **BonLink** downstream of your source in Open Ephys and start acquisition.
 4. In Bonsai, connect `RawSamples → ToMat`, run the workflow, and open the
    `ToMat` visualizer. Leave `Endpoint` empty for a single local session.
 
@@ -36,6 +36,8 @@ See [platform requirements](docs/status.md) before choosing another host.
 |---|---|
 | Install or update OEconnect | [Installation](docs/install.md) |
 | Select channels, calibrate signals or control recording | [Configuration and usage](docs/configuration.md) |
+| Look up a Bonsai node and its settings | [Bonsai node reference](docs/bonsai-nodes.md) |
+| Look up a BonLink (Open Ephys) setting | [BonLink plugin reference](docs/bonlink-plugin.md) |
 | Run a supplied Bonsai workflow | [Examples](examples/README.md) |
 | Connect two computers | [Network setup](docs/configuration.md#connect-over-a-network) |
 | Choose a plugin for your GUI | [Open Ephys versions](docs/oe-version-compatibility.md) |
@@ -43,7 +45,7 @@ See [platform requirements](docs/status.md) before choosing another host.
 | Build a plugin or package from source | [Build instructions](docs/build.md) |
 | Write a custom client | [Native SDK](libshared/oeconnect/README.md) and [protocol reference](docs/wire-protocol-explained.md) |
 
-OEconnect forwards the signals and events available at its position in the Open
+BonLink forwards the signals and events available at its position in the Open
 Ephys chain. Add a spike detector upstream for spike events and an output plugin
 downstream for physical TTL output. Recording state reports the GUI's requested
 mode; confirm that recording has begun before relying on the first marker.

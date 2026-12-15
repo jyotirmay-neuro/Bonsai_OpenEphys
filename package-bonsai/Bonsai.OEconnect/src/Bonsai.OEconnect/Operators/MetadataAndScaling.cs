@@ -8,28 +8,28 @@ using Bonsai.OEconnect.Data;
 namespace Bonsai.OEconnect.Operators;
 
 [Combinator, WorkflowElementCategory(ElementCategory.Source)]
-[Description("Emits channel names, units, ADC scaling and original channel indices for each Open Ephys stream.")]
+[Description("Channel list of every Open Ephys stream: names, units, ADC-to-volts scaling and original channel numbers. Emits again whenever the channel setup changes.")]
 public class ChannelMetadata : SessionSource<StreamDescriptor>
 {
     public IObservable<StreamDescriptor> Process() => Subscribe(session => session.MetadataSubject);
 }
 
 [Combinator, WorkflowElementCategory(ElementCategory.Source)]
-[Description("Emits acquisition state, recording state, directory names and recording numbers from the GUI.")]
+[Description("Open Ephys state whenever it changes (and after GetState): acquiring or not, recording or not, recording folder, prefix and each Record Node's folder and recording number.")]
 public class RecordingStates : SessionSource<RecordingState>
 {
     public IObservable<RecordingState> Process() => Subscribe(session => session.RecordingSubject);
 }
 
 [Combinator, WorkflowElementCategory(ElementCategory.Source)]
-[Description("Emits independent sample-to-host clock observations for every stream, including fit residuals.")]
+[Description("Per-stream clock check points: an Open Ephys sample number, the matching time, the stream's sample rate and how well the clock model fits (residual, µs). For timing diagnostics.")]
 public class StreamClocks : SessionSource<StreamClockPoint>
 {
     public IObservable<StreamClockPoint> Process() => Subscribe(session => session.ClockSubject);
 }
 
 [Combinator, WorkflowElementCategory(ElementCategory.Transform)]
-[Description("Converts ADC counts using each channel's transmitted scaling and units. Waits for calibration metadata before emitting.")]
+[Description("Converts RawSamples/FilteredSamples blocks from ADC counts to each channel's own units (µV, mV, V...). Emits nothing until the channel list has arrived (normally within a second).")]
 public class ToPhysicalUnits
 {
     public IObservable<ScaledBlock> Process(IObservable<RawBlock> source) =>
@@ -38,7 +38,7 @@ public class ToPhysicalUnits
 }
 
 [Combinator, WorkflowElementCategory(ElementCategory.Transform)]
-[Description("Converts calibrated voltage channels to microvolts. Supports V, mV and uV. Waits for metadata and rejects non-voltage channels.")]
+[Description("Converts RawSamples/FilteredSamples blocks to microvolts (µV). Fails on channels that are not voltages (e.g. accelerometer channels: select channels in BonLink). Emits nothing until the channel list has arrived.")]
 public class ToMicrovolts
 {
     public IObservable<ScaledBlock> Process(IObservable<RawBlock> source) =>

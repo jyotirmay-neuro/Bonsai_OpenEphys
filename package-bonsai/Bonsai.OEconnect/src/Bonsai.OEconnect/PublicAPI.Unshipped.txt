@@ -179,3 +179,62 @@ const Bonsai.OEconnect.Interop.OecStreams.StreamClock = 18 -> ushort
 readonly Bonsai.OEconnect.Sessions.Session.ClockSubject -> System.Reactive.Subjects.Subject<Bonsai.OEconnect.Data.StreamClockPoint>
 readonly Bonsai.OEconnect.Sessions.Session.MetadataSubject -> System.Reactive.Subjects.ReplaySubject<Bonsai.OEconnect.Data.StreamDescriptor>
 readonly Bonsai.OEconnect.Sessions.Session.RecordingSubject -> System.Reactive.Subjects.ReplaySubject<Bonsai.OEconnect.Data.RecordingState>
+Bonsai.OEconnect.Data.ExperimentEvent
+Bonsai.OEconnect.Data.ExperimentEvent.Count.get -> long
+Bonsai.OEconnect.Data.ExperimentEvent.Count.init -> void
+Bonsai.OEconnect.Data.ExperimentEvent.ExperimentEvent() -> void
+Bonsai.OEconnect.Data.ExperimentEvent.HostTime.get -> System.DateTimeOffset
+Bonsai.OEconnect.Data.ExperimentEvent.HostTime.init -> void
+Bonsai.OEconnect.Data.ExperimentEvent.Label.get -> string
+Bonsai.OEconnect.Data.ExperimentEvent.Label.init -> void
+Bonsai.OEconnect.Data.ExperimentEvent.SampleIndex.get -> long
+Bonsai.OEconnect.Data.ExperimentEvent.SampleIndex.init -> void
+Bonsai.OEconnect.Data.ExperimentEvent.SampleRateHz.get -> double
+Bonsai.OEconnect.Data.ExperimentEvent.SampleRateHz.init -> void
+Bonsai.OEconnect.Data.ExperimentEvent.Value.get -> string
+Bonsai.OEconnect.Data.ExperimentEvent.Value.init -> void
+Bonsai.OEconnect.Operators.MarkEvent
+Bonsai.OEconnect.Operators.MarkEvent.Endpoint.get -> string
+Bonsai.OEconnect.Operators.MarkEvent.Endpoint.set -> void
+Bonsai.OEconnect.Operators.MarkEvent.Label.get -> string
+Bonsai.OEconnect.Operators.MarkEvent.Label.set -> void
+Bonsai.OEconnect.Operators.MarkEvent.MarkEvent() -> void
+Bonsai.OEconnect.Operators.MarkEvent.Process<TSource>(System.IObservable<TSource> source) -> System.IObservable<Bonsai.OEconnect.Data.ExperimentEvent>
+Bonsai.OEconnect.Operators.MarkEvent.SourceId.get -> byte
+Bonsai.OEconnect.Operators.MarkEvent.SourceId.set -> void
+Bonsai.OEconnect.Operators.RecordWhileRunning
+Bonsai.OEconnect.Operators.RecordWhileRunning.Directory.get -> string
+Bonsai.OEconnect.Operators.RecordWhileRunning.Directory.set -> void
+Bonsai.OEconnect.Operators.RecordWhileRunning.Endpoint.get -> string
+Bonsai.OEconnect.Operators.RecordWhileRunning.Endpoint.set -> void
+Bonsai.OEconnect.Operators.RecordWhileRunning.Prefix.get -> string
+Bonsai.OEconnect.Operators.RecordWhileRunning.Prefix.set -> void
+Bonsai.OEconnect.Operators.RecordWhileRunning.Process() -> System.IObservable<Bonsai.OEconnect.Data.RecordingState>
+Bonsai.OEconnect.Operators.RecordWhileRunning.RecordWhileRunning() -> void
+Bonsai.OEconnect.Operators.RecordWhileRunning.Timeout.get -> System.TimeSpan
+Bonsai.OEconnect.Operators.RecordWhileRunning.Timeout.set -> void
+override Bonsai.OEconnect.Data.RecordingState.ToString() -> string
+Bonsai.OEconnect.Operators.GetState.TimeoutXml.get -> string
+Bonsai.OEconnect.Operators.GetState.TimeoutXml.set -> void
+Bonsai.OEconnect.Operators.PulseTtl.TimeoutXml.get -> string
+Bonsai.OEconnect.Operators.PulseTtl.TimeoutXml.set -> void
+Bonsai.OEconnect.Operators.SetTtl.TimeoutXml.get -> string
+Bonsai.OEconnect.Operators.SetTtl.TimeoutXml.set -> void
+Bonsai.OEconnect.Operators.StartAcquisition.TimeoutXml.get -> string
+Bonsai.OEconnect.Operators.StartAcquisition.TimeoutXml.set -> void
+Bonsai.OEconnect.Operators.StartRecording.TimeoutXml.get -> string
+Bonsai.OEconnect.Operators.StartRecording.TimeoutXml.set -> void
+Bonsai.OEconnect.Operators.StopAcquisition.TimeoutXml.get -> string
+Bonsai.OEconnect.Operators.StopAcquisition.TimeoutXml.set -> void
+Bonsai.OEconnect.Operators.StopRecording.TimeoutXml.get -> string
+Bonsai.OEconnect.Operators.StopRecording.TimeoutXml.set -> void
+Bonsai.OEconnect.Operators.RecordWhileRunning.TimeoutXml.get -> string
+Bonsai.OEconnect.Operators.RecordWhileRunning.TimeoutXml.set -> void
+override Bonsai.OEconnect.Data.SessionStatus.ToString() -> string
+override Bonsai.OEconnect.Data.SpikeEvent.ToString() -> string
+override Bonsai.OEconnect.Data.TtlEvent.ToString() -> string
+override Bonsai.OEconnect.Data.SyncPoint.ToString() -> string
+override Bonsai.OEconnect.Data.RawBlock.ToString() -> string
+override Bonsai.OEconnect.Data.ExperimentEvent.ToString() -> string
+override Bonsai.OEconnect.Data.StreamDescriptor.ToString() -> string
+override Bonsai.OEconnect.Data.ScaledBlock.ToString() -> string

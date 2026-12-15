@@ -8,17 +8,14 @@ namespace Bonsai.OEconnect.Operators;
 
 [Combinator]
 [Description(
-    "Streams the FILTERED_BLOCK stream from OpenEphys. The plugin does not filter " +
-    "anything itself - it forwards whatever the upstream OE signal chain already " +
-    "produced, so put a Bandpass Filter node BEFORE OEconnect for this to differ " +
-    "from RawSamples. Set Stream label to Filtered in the " +
-    "plugin editor to route this node here. Same int16 ADC-count format and " +
-    "buffer-lifetime rules as RawSamples.")]
+    "Same as RawSamples, but receives the BonLink node whose Stream label is Filtered. " +
+    "BonLink does not filter: put a filter (e.g. Bandpass Filter) before that BonLink " +
+    "node in Open Ephys.")]
 [WorkflowElementCategory(ElementCategory.Source)]
 public class FilteredSamples : SessionSource<RawBlock>
 {
     [DefaultValue(-1)]
-    [Description("Open Ephys stream source id to receive. Use -1 to receive all streams.")]
+    [Category("Data"), Description(CommonText.SourceId)]
     public int SourceId { get; set; } = -1;
 
     public IObservable<RawBlock> Process()

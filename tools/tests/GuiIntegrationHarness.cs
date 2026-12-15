@@ -52,7 +52,7 @@ internal static class GuiIntegrationHarness
             Directory.CreateDirectory(Path.Combine(app, "plugins"));
             Directory.CreateDirectory(Path.Combine(app, "shared"));
             File.Copy(args[0], Path.Combine(app, "open-ephys.exe"));
-            File.Copy(args[1], Path.Combine(app, "plugins", "OEconnect.dll"));
+            File.Copy(args[1], Path.Combine(app, "plugins", "BonLink.dll"));
             // Copy only runtime dependencies, never other acquisition plugins or installed config.
             foreach (var dll in Directory.EnumerateFiles(Path.GetDirectoryName(args[0])!, "*.dll"))
                 File.Copy(dll, Path.Combine(app, Path.GetFileName(dll)), true);
@@ -141,7 +141,7 @@ internal static class GuiIntegrationHarness
         await Until(async () => { try { await Api("status"); return true; } catch (HttpRequestException) { return false; } }, "HTTP server startup", 30);
         await Mode("IDLE");
         int reader = await Add("File Reader");
-        int bridge = await Add("OEconnect", reader);
+        int bridge = await Add("BonLink", reader);
         int record = await Add("Record Node", bridge);
         await Param(bridge, "direct_board_trigger", false);
         await Param(bridge, "channels", "0-1");
@@ -150,10 +150,10 @@ internal static class GuiIntegrationHarness
         File.WriteAllText(Path.Combine(Output, "processors.json"), graph.ToString());
         var list = graph.GetProperty("processors").EnumerateArray().ToArray();
         Require(list.Length == 3, "Unexpected processor count");
-        Require(list.Single(p => p.GetProperty("id").GetInt32() == record).GetProperty("predecessor").GetInt32() == bridge, "Record Node must follow OEconnect");
+        Require(list.Single(p => p.GetProperty("id").GetInt32() == record).GetProperty("predecessor").GetInt32() == bridge, "Record Node must follow BonLink");
         Require(list.Single(p => p.GetProperty("id").GetInt32() == bridge).GetProperty("streams")[0].GetProperty("channel_count").GetInt32() == 2, "Generated source geometry missing");
         File.WriteAllText(Path.Combine(Output, "loaded.openephys.xml"), (await Api("config")).GetProperty("info").GetString());
-        Pass("Loaded actual OEconnect DLL with File Reader -> OEconnect -> Record Node, no hardware plugins");
+        Pass("Loaded actual BonLink DLL with File Reader -> BonLink -> Record Node, no hardware plugins");
         string endpoint = "";
         await Until(() => {
             var sidecar = SidecarDiscovery.FindNewest(SidecarDiscovery.Dir());

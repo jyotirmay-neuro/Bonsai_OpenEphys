@@ -1,4 +1,6 @@
 using System;
+using System.Xml;
+using System.Xml.Serialization;
 using System.ComponentModel;
 using System.Reactive.Linq;
 using Bonsai;
@@ -9,20 +11,25 @@ namespace Bonsai.OEconnect.Operators;
 
 [Combinator]
 [Description(
-    "Tells OpenEphys to stop recording, once per element received, and passes the " +
-    "element through after terminal acknowledgement. The request runs on the GUI " +
-    "message thread and stops every Record " +
-    "Node in the OE signal chain; acquisition itself keeps running.")]
+    "Stops recording in Open Ephys each time an input arrives (all Record Nodes), then " +
+    "passes the input on once Open Ephys confirms. Acquisition keeps running.")]
 [WorkflowElementCategory(ElementCategory.Sink)]
 public class StopRecording
 {
-    [Description(
-        "Which OE session to command. Empty = auto-discovery (newest live " +
-        "plugin). Otherwise \"shm://...\" or \"tcp://host:5557|tcp://host:5558\".")]
+    [Category("Connection"), Description(CommonText.Endpoint)]
     public string Endpoint { get; set; } = string.Empty;
 
-    [Description("Maximum time to wait for the command to complete.")]
+    [Category("Connection"), Description(CommonText.Timeout)]
+    [XmlIgnore]
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>XML form of <see cref="Timeout"/>; TimeSpan itself does not serialize.</summary>
+    [Browsable(false), XmlElement(nameof(Timeout))]
+    public string TimeoutXml
+    {
+        get => XmlConvert.ToString(Timeout);
+        set => Timeout = XmlConvert.ToTimeSpan(value);
+    }
 
     public IObservable<TSource> Process<TSource>(IObservable<TSource> source) =>
         CommandOperator.Send(source, Endpoint, OecCmds.StopRecord,

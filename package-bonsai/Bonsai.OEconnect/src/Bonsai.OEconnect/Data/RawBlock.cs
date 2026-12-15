@@ -30,6 +30,10 @@ public readonly struct RawBlock
     public ushort AcquisitionEpoch { get; }
     public IReadOnlyList<ChannelInfo> Channels { get; }
 
+    /// <summary>One readable line: block shape and first sample.</summary>
+    public override string ToString() =>
+        $"source {SourceId}: {NumChannels} channels x {NumSamples} samples from sample {SampleIndex}";
+
     /// <summary>Retained overload; equivalent to <c>SourceId = 0</c>.</summary>
     public RawBlock(ulong sampleIndex, ulong hostQpcTicks, ushort streamId,
                     int numChannels, int numSamples, ReadOnlyMemory<short> samples)

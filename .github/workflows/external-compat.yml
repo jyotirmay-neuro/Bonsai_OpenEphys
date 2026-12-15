@@ -13,12 +13,12 @@ jobs:
         with: { submodules: recursive }
       - name: Roll plugin-GUI submodule to tip of main
         run: |
-          git -C plugin-openephys/OEconnect/external/plugin-GUI fetch origin
-          git -C plugin-openephys/OEconnect/external/plugin-GUI checkout origin/main
+          git -C plugin-openephys/BonLink/external/plugin-GUI fetch origin
+          git -C plugin-openephys/BonLink/external/plugin-GUI checkout origin/main
       - name: Configure + build
         id:   build
         shell: pwsh
-        run: plugin-openephys/OEconnect/build-oe-plugin.ps1 -Config Release
+        run: plugin-openephys/BonLink/build-oe-plugin.ps1 -Config Release
 
   bonsai-core-floating:
     runs-on: ubuntu-latest
@@ -33,7 +33,7 @@ jobs:
         run: |
           cmake -S libshared/oeconnect -B libshared/oeconnect/build -DCMAKE_BUILD_TYPE=Release -DOEC_BUILD_TESTS=OFF
           cmake --build libshared/oeconnect/build --config Release --parallel
-          cmake -S plugin-openephys/OEconnect -B build-plugin -DCMAKE_BUILD_TYPE=Release -DOEC_PLUGIN_BUILD_TESTS=ON
+          cmake -S plugin-openephys/BonLink -B build-plugin -DCMAKE_BUILD_TYPE=Release -DOEC_PLUGIN_BUILD_TESTS=ON
           cmake --build build-plugin --config Release --target oec_plugin_synth --parallel
       - name: Float Bonsai.Core to 2.*
         run: |
@@ -61,7 +61,7 @@ jobs:
         run: |
           cmake -S libshared/oeconnect -B libshared/oeconnect/build -DCMAKE_BUILD_TYPE=Release -DOEC_BUILD_TESTS=OFF
           cmake --build libshared/oeconnect/build --config Release --parallel
-          cmake -S plugin-openephys/OEconnect -B build-plugin -DCMAKE_BUILD_TYPE=Release -DOEC_PLUGIN_BUILD_TESTS=ON
+          cmake -S plugin-openephys/BonLink -B build-plugin -DCMAKE_BUILD_TYPE=Release -DOEC_PLUGIN_BUILD_TESTS=ON
           cmake --build build-plugin --config Release --target oec_plugin_synth --parallel
       - name: Float NetMQ to *
         run: |

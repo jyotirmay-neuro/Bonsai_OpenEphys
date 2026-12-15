@@ -18,6 +18,10 @@ public sealed class StreamDescriptor
     public ushort OpenEphysStreamId { get; init; }
     public double SampleRateHz { get; init; }
     public IReadOnlyList<ChannelInfo> Channels { get; init; } = Array.Empty<ChannelInfo>();
+
+    /// <summary>One readable line: source, rate and channel count.</summary>
+    public override string ToString() =>
+        $"source {SourceId}: {Channels.Count} channels at {SampleRateHz} Hz";
 }
 
 public sealed class RecordNodeState
@@ -37,6 +41,25 @@ public sealed class RecordingState
     public string Prefix { get; init; } = "";
     public string ParentDirectory { get; init; } = "";
     public IReadOnlyList<RecordNodeState> RecordNodes { get; init; } = Array.Empty<RecordNodeState>();
+
+    /// <summary>One line suitable for a log: state, then each Record Node's folder.</summary>
+    /// <remarks>
+    /// Open Ephys counts recordings from 0: while the first recording is written
+    /// <see cref="RecordNodeState.RecordingNumber"/> is 0 and the files go in a folder named
+    /// "recording1"; the number goes up when that recording stops.
+    /// </remarks>
+    public override string ToString()
+    {
+        var text = new System.Text.StringBuilder();
+        text.Append(IsRecording ? "recording" : IsAcquiring ? "acquiring" : "idle");
+        foreach (var node in RecordNodes)
+        {
+            text.Append(IsRecording
+                ? $"; Record Node {node.NodeId} writing recording{node.RecordingNumber + 1} under {node.Directory}"
+                : $"; Record Node {node.NodeId}: {node.RecordingNumber} recording(s) under {node.Directory}");
+        }
+        return text.ToString();
+    }
 }
 
 public sealed class StreamClockPoint
@@ -69,4 +92,9 @@ public readonly struct ScaledBlock
         Samples = samples;
         Channels = channels;
     }
+
+    /// <summary>One readable line: block shape, units and first sample.</summary>
+    public override string ToString() =>
+        $"source {SourceId}: {NumChannels} channels x {NumSamples} samples in " +
+        $"{(Channels?.Count > 0 ? Channels[0].Units : "?")} from sample {SampleIndex}";
 }

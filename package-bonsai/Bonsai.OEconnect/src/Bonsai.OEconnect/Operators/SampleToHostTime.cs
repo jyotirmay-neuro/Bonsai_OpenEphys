@@ -12,18 +12,15 @@ namespace Bonsai.OEconnect.Operators;
 /// </summary>
 [Combinator]
 [Description(
-    "Pairs each block with the host wall-clock time of its first sample, corrected " +
-    "for clock drift. A least-squares fit over the last 60 SYNC points maps FPGA " +
-    "sample index to the plugin's high-resolution clock, which is then anchored to " +
-    "UTC. Emits DateTimeOffset.MinValue until enough SYNC frames have arrived to " +
-    "fit. Each SourceId has an independent clock fit and producer UTC anchor. " +
-    "Acquisition epochs prevent applying a restarted clock to earlier blocks.")]
+    "Pairs each RawSamples/FilteredSamples block with the wall-clock time (UTC) of its " +
+    "first sample, corrected for clock drift between the acquisition hardware and the " +
+    "computer. Gives DateTimeOffset.MinValue for the first second or so, until enough " +
+    "clock check points have arrived.")]
 [WorkflowElementCategory(ElementCategory.Transform)]
 public class SampleToHostTime
 {
-    [Description(
-        "Which OE session's drift fit to use. Empty = auto-discovery. Should " +
-        "normally match the Endpoint of the source feeding this node.")]
+    [Category("Connection")]
+    [Description(CommonText.Endpoint + " Use the same value as the source node feeding this one.")]
     public string Endpoint { get; set; } = string.Empty;
 
     public IObservable<(RawBlock block, DateTimeOffset time)> Process(IObservable<RawBlock> source)

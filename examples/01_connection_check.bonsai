@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WorkflowBuilder Version="2.9.3" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:oec="clr-namespace:Bonsai.OEconnect.Operators;assembly=Bonsai.OEconnect" xmlns="https://bonsai-rx.org/2018/workflow">
+  <Workflow>
+    <Nodes>
+      <Expression xsi:type="Annotation">
+        <Name>01 - Connection check</Name>
+        <Text><![CDATA[Start acquisition in Open Ephys, then press **Start** here.
+
+* **OpenEphysSession**: IsConnected should be True, FrameCount rising, DropCount 0.
+* **ChannelMetadata**: one entry per stream with channel names and units.
+* **SyncPoints**: one per second while acquiring.
+
+Double-click a node while running to open its visualizer.]]></Text>
+      </Expression>
+      <Expression xsi:type="Combinator">
+        <Combinator xsi:type="oec:OpenEphysSession">
+          <oec:Endpoint />
+        </Combinator>
+      </Expression>
+      <Expression xsi:type="Combinator">
+        <Combinator xsi:type="oec:ChannelMetadata">
+          <oec:Endpoint />
+        </Combinator>
+      </Expression>
+      <Expression xsi:type="Combinator">
+        <Combinator xsi:type="oec:SyncPoints">
+          <oec:Endpoint />
+        </Combinator>
+      </Expression>
+    </Nodes>
+    <Edges />
+  </Workflow>
+</WorkflowBuilder>

@@ -26,15 +26,15 @@ from the supplied builds.
 
 ## Hardware and signal routing
 
-OEconnect receives data through Open Ephys. Board, probe and firmware support
+BonLink receives data through Open Ephys. Board, probe and firmware support
 therefore depend on your installed Open Ephys source plugin. Channel names,
 units and calibration come from that source's metadata.
 
-- Filtering belongs upstream of OEconnect. Stream label identifies the incoming signal.
+- Filtering belongs upstream of BonLink. Stream label identifies the incoming signal.
 - Spike streams need an upstream detector or sorter.
 - Physical TTL outputs need a compatible downstream output plugin, or a source
   plugin that supports the optional direct pulse trigger.
-- Put a Record Node downstream to record OEconnect's output events.
+- Put a Record Node downstream to record BonLink's output events.
 
 Check physical outputs and closed-loop timing on your equipment before relying
 on them experimentally. Timing varies with the source, operating system,

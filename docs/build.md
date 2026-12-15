@@ -22,7 +22,7 @@ For an existing clone, run `git submodule update --init --recursive`.
 
 ## Build the GUI plugin
 
-From `plugin-openephys/OEconnect`, run one of these commands:
+From `plugin-openephys/BonLink`, run one of these commands:
 
 ```powershell
 pwsh ./build-oe-plugin.ps1 -Config Release
@@ -33,7 +33,7 @@ bash ./build-oe-plugin.sh --config Release
 ```
 
 The scripts prepare the GUI headers and required host libraries, then write the
-plugin to `plugin-openephys/OEconnect/dist-oe-plugin/api-v10/`. Install it using
+plugin to `plugin-openephys/BonLink/dist-oe-plugin/api-v10/`. Install it using
 the [plugin installation steps](install.md#1-install-the-open-ephys-plugin).
 
 For another GUI source checkout, pass `-GuiDir <path>` to the PowerShell script

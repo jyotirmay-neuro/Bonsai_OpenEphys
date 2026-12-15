@@ -77,16 +77,39 @@ internal static class SessionRegistry
         return ageNs <= (ulong)HeartbeatMaxAgeSeconds * 1_000_000_000UL;
     }
 
-    private static string ResolveEndpoint(string endpoint)
+    /// <summary>
+    /// Parses "node:101" (or a bare "101") into a BonLink node id. Returns null
+    /// for any other endpoint form.
+    /// </summary>
+    internal static int? ParseNodeEndpoint(string endpoint)
     {
-        if (!string.IsNullOrEmpty(endpoint)) return endpoint;
-        /* Auto-discovery: scan sidecar dir for the newest session pointer.
-         * Liveness is verified post-connect via the shm heartbeat, not here. */
+        var text = endpoint.Trim();
+        if (text.StartsWith("node:", StringComparison.OrdinalIgnoreCase))
+            text = text.Substring(5).Trim();
+        else if (text.Length == 0 || !char.IsDigit(text[0]))
+            return null;
+        return int.TryParse(text, System.Globalization.NumberStyles.None,
+                            System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0
+            ? id
+            : throw new ArgumentException(
+                $"Endpoint '{endpoint}' is not valid: use node:<id>, where <id> is the number " +
+                "in the BonLink node's title bar in Open Ephys.", nameof(endpoint));
+    }
+
+    internal static string ResolveEndpoint(string endpoint)
+    {
+        int? nodeId = string.IsNullOrWhiteSpace(endpoint) ? null : ParseNodeEndpoint(endpoint);
+        if (!string.IsNullOrWhiteSpace(endpoint) && nodeId is null) return endpoint.Trim();
+        /* Auto-discovery: scan sidecar dir for the newest session pointer
+         * (optionally of one node). Liveness is verified post-connect via the
+         * shm heartbeat, not here. */
         var dir = SidecarDiscovery.Dir();
-        var freshest = SidecarDiscovery.FindNewest(dir);
+        var freshest = SidecarDiscovery.FindNewest(dir, nodeId);
         if (freshest is null)
-            throw new Data.OpenEphysConnectionException("Auto", "", 0,
-                "No live OEconnect session found via sidecar discovery.");
+            throw new Data.OpenEphysConnectionException("Auto", endpoint ?? "", 0,
+                nodeId is null
+                    ? "No running BonLink node found. Is Open Ephys open with a BonLink node in its signal chain?"
+                    : $"No running BonLink node with id {nodeId} found. Check the number in the node's title bar in Open Ephys.");
         /* Prefer shmem on same OS. */
         return string.IsNullOrEmpty(freshest.Value.Shm)
             ? freshest.Value.Zmq

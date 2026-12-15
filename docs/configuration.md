@@ -1,6 +1,6 @@
 # Configure and use OEconnect
 
-After [installation](install.md), place OEconnect in the Open Ephys signal chain
+After [installation](install.md), place BonLink in the Open Ephys signal chain
 and build a Bonsai workflow for the data or commands you need.
 
 ## Display continuous signals
@@ -8,7 +8,7 @@ and build a Bonsai workflow for the data or commands you need.
 For signals directly from your source:
 
 ```text
-Open Ephys:  Source → OEconnect
+Open Ephys:  Source → BonLink
 Bonsai:      RawSamples → ToMat
 ```
 
@@ -20,10 +20,10 @@ To display calibrated values, use `RawSamples → ToMicrovolts → ToMat`.
 conversions wait for channel metadata, so the first converted block may arrive
 later than the first unscaled block.
 
-OEconnect forwards the signal at its position in the chain. To receive filtered
+BonLink forwards the signal at its position in the chain. To receive filtered
 signals, put a filter upstream, set **Stream label** to `Filtered`, and use
 `FilteredSamples` in Bonsai. To receive both raw and filtered signals, use two
-OEconnect nodes on separate branches and give each Bonsai source an explicit
+BonLink nodes on separate branches and give each Bonsai source an explicit
 `Endpoint`.
 
 ## Select channels and streams
@@ -41,15 +41,16 @@ session**, rather than an Open Ephys processor or node.
 
 ## Choose a session
 
-Leave `Endpoint` empty when you have one local OEconnect node. Bonsai selects
+Leave `Endpoint` empty when you have one local BonLink node. Bonsai selects
 the newest live session. Operators using the same endpoint share a connection.
 
-For multiple nodes or GUIs, set an explicit endpoint on every source and command
-operator that should use a particular session. Session descriptions are stored
-in the system temporary directory under `oeconnect/sessions/`. On Windows,
-open `%TEMP%\oeconnect\sessions\` and find the `<pid>-<node>.json` file.
-Copy its exact `shm_region` value and prepend `shm://`. Region names include a
-random component; do not construct a name from the process or node number.
+With several BonLink nodes, set `Endpoint` to `node:<id>` on every source and
+command operator that should use a particular node. `<id>` is the number in the
+node's title bar in Open Ephys (for example `node:101`). BonLink's **Advanced...**
+panel shows the exact value to type.
+
+A full shared-memory address also works: BonLink's Advanced panel shows it as
+`shm://...`. It changes each time Open Ephys starts, so prefer `node:<id>`.
 
 For a TCP session, specify both sockets:
 
@@ -63,6 +64,7 @@ Connect a trigger, such as a Bonsai `Timer`, to a command operator:
 
 | Operator | Action and properties |
 |---|---|
+| `RecordWhileRunning` | Record for exactly as long as the workflow runs (a source; needs no trigger). `Directory` and `Prefix` as below. |
 | `StartAcquisition` / `StopAcquisition` | Start or stop the Open Ephys acquisition session. |
 | `StartRecording` | Start recording; use `Directory` and `Prefix` to choose the output location and name. |
 | `StopRecording` | Stop recording. |
@@ -79,23 +81,23 @@ Observe `RecordingStates` for recording mode and Record Node directories.
 Recording acknowledgements and `IsRecording` reflect the GUI's requested mode;
 Open Ephys opens recording files asynchronously. Confirm that samples are being
 recorded before relying on the first TTL marker. Keep a Record Node downstream
-of OEconnect to record its output events.
+of BonLink to record its output events.
 
 ## Receive spikes and digital events
 
-Use `Spikes` with a Spike Detector or sorter upstream of OEconnect. Adjust your
+Use `Spikes` with a Spike Detector or sorter upstream of BonLink. Adjust your
 workflow's electrode and unit filters to match the detector's output.
 
 Use `TtlEvents` for board digital inputs or events generated upstream of
-OEconnect. TTL commands issued by this OEconnect node travel downstream and do
+BonLink. TTL commands issued by this BonLink node travel downstream and do
 not appear again in its own `TtlEvents` stream.
 
 ## Drive a physical TTL output
 
-Route OEconnect events into a compatible Open Ephys output plugin:
+Route BonLink events into a compatible Open Ephys output plugin:
 
 ```text
-Source → OEconnect → Output plugin
+Source → BonLink → Output plugin
                   → Record Node
 ```
 

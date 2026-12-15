@@ -31,7 +31,7 @@ jobs:
         with:
           submodules: recursive
       - name: Configure
-        run: cmake -S plugin-openephys/OEconnect -B build -DCMAKE_BUILD_TYPE=Release -DOEC_PLUGIN_BUILD_TESTS=ON
+        run: cmake -S plugin-openephys/BonLink -B build -DCMAKE_BUILD_TYPE=Release -DOEC_PLUGIN_BUILD_TESTS=ON
       - name: Build
         run: cmake --build build --config Release --parallel
       - name: Test
@@ -55,18 +55,18 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-10 g++-10
-          chmod +x plugin-openephys/OEconnect/external/plugin-GUI/Resources/Scripts/install_linux_dependencies.sh
-          sudo plugin-openephys/OEconnect/external/plugin-GUI/Resources/Scripts/install_linux_dependencies.sh
+          chmod +x plugin-openephys/BonLink/external/plugin-GUI/Resources/Scripts/install_linux_dependencies.sh
+          sudo plugin-openephys/BonLink/external/plugin-GUI/Resources/Scripts/install_linux_dependencies.sh
 
       - name: Build plugin (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        working-directory: plugin-openephys/OEconnect
+        working-directory: plugin-openephys/BonLink
         run: ./build-oe-plugin.ps1 -Config Release
 
       - name: Build plugin (Linux)
         if: runner.os == 'Linux'
-        working-directory: plugin-openephys/OEconnect
+        working-directory: plugin-openephys/BonLink
         env:
           CC: gcc-10
           CXX: g++-10
@@ -76,7 +76,7 @@ jobs:
 
       - name: Build plugin (macOS)
         if: runner.os == 'macOS'
-        working-directory: plugin-openephys/OEconnect
+        working-directory: plugin-openephys/BonLink
         run: |
           chmod +x build-oe-plugin.sh
           ./build-oe-plugin.sh --config Release
@@ -95,8 +95,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Native configure failed' }
           cmake --build build-native-gui --config Release --parallel
           if ($LASTEXITCODE) { throw 'Native build failed' }
-          tools/tests/build-software-audio-host.ps1 -GuiDirectory plugin-openephys/OEconnect/external/plugin-GUI
-          tools/tests/run-gui-integration.ps1 -GuiExe plugin-openephys/OEconnect/external/plugin-GUI/Build/Release/open-ephys.exe -PluginDll plugin-openephys/OEconnect/dist-oe-plugin/api-v10/OEconnect.dll -NativeDll build-native-gui/Release/oeconnect.dll -OutputDirectory "$env:RUNNER_TEMP/gui-integration"
+          tools/tests/build-software-audio-host.ps1 -GuiDirectory plugin-openephys/BonLink/external/plugin-GUI
+          tools/tests/run-gui-integration.ps1 -GuiExe plugin-openephys/BonLink/external/plugin-GUI/Build/Release/open-ephys.exe -PluginDll plugin-openephys/BonLink/dist-oe-plugin/api-v10/BonLink.dll -NativeDll build-native-gui/Release/oeconnect.dll -OutputDirectory "$env:RUNNER_TEMP/gui-integration"
       - name: Preserve GUI integration evidence
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v7
@@ -112,14 +112,14 @@ jobs:
       - name: Build plugin v8 (Windows, GUI 0.6.x)
         if: runner.os == 'Windows'
         shell: pwsh
-        working-directory: plugin-openephys/OEconnect
+        working-directory: plugin-openephys/BonLink
         run: |
           git clone --depth 1 --branch v0.6.7 --recurse-submodules https://github.com/open-ephys/plugin-GUI.git "$env:RUNNER_TEMP/plugin-GUI-v8"
           ./build-oe-plugin.ps1 -Config Release -GuiDir "$env:RUNNER_TEMP/plugin-GUI-v8"
 
       - name: Build plugin v8 (Linux, GUI 0.6.x)
         if: runner.os == 'Linux'
-        working-directory: plugin-openephys/OEconnect
+        working-directory: plugin-openephys/BonLink
         env:
           CC: gcc-10
           CXX: g++-10
@@ -132,7 +132,7 @@ jobs:
 
       - name: Build plugin v8 (macOS, GUI 0.6.x)
         if: runner.os == 'macOS'
-        working-directory: plugin-openephys/OEconnect
+        working-directory: plugin-openephys/BonLink
         run: |
           git clone --depth 1 --branch v0.6.7 --recurse-submodules https://github.com/open-ephys/plugin-GUI.git "$RUNNER_TEMP/plugin-GUI-v8"
           ./build-oe-plugin.sh --config Release --gui-dir "$RUNNER_TEMP/plugin-GUI-v8"
@@ -140,6 +140,6 @@ jobs:
       - name: Upload plugin
         uses: actions/upload-artifact@v7
         with:
-          name: OEconnect-plugin-${{ runner.os }}
-          path: plugin-openephys/OEconnect/dist-oe-plugin/**
+          name: BonLink-plugin-${{ runner.os }}
+          path: plugin-openephys/BonLink/dist-oe-plugin/**
           if-no-files-found: error

@@ -7,12 +7,9 @@ namespace Bonsai.OEconnect.Operators;
 
 [Combinator]
 [Description(
-    "Streams spike events flowing through the OEconnect node in the OpenEphys " +
-    "signal chain. OEconnect does not detect spikes itself - place a Spike " +
-    "Detector or sorter UPSTREAM of it, or this node never fires. Waveforms are " +
-    "int16 ADC counts (multiply by the channel's bitVolts for microvolts), " +
-    "channel-major, and ElectrodeId is the spike channel's global index. Requires " +
-    "\"Stream spikes\" enabled in the plugin editor (on by default).")]
+    "Spikes detected in Open Ephys, one event per spike: electrode, sorted unit, sample " +
+    "number and waveform. Needs a Spike Detector (or sorter) BEFORE BonLink in Open " +
+    "Ephys and \"Send spikes\" on in BonLink - BonLink forwards spikes, it does not detect them.")]
 [WorkflowElementCategory(ElementCategory.Source)]
 public class Spikes : SessionSource<SpikeEvent>
 {

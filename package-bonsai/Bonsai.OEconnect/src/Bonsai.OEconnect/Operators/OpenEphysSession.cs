@@ -9,11 +9,10 @@ namespace Bonsai.OEconnect.Operators;
 
 [Combinator]
 [Description(
-    "Emits a SessionStatus snapshot once per second: whether the transport is " +
-    "connected, which transport is in use, total frames received, and how many " +
-    "frames the plugin reported dropping. Use this to confirm data is actually " +
-    "flowing - a steadily rising FrameCount with DropCount at zero means the " +
-    "pipeline is healthy.")]
+    "Connection health, once per second: connected or not, transport, whether Open " +
+    "Ephys is acquiring/recording, messages received (FrameCount) and lost (DropCount), " +
+    "and the delay behind real time. Healthy = FrameCount rising and DropCount at 0. " +
+    "Open its visualizer as a quick connection check.")]
 [WorkflowElementCategory(ElementCategory.Source)]
 public class OpenEphysSession : SessionSource<SessionStatus>
 {

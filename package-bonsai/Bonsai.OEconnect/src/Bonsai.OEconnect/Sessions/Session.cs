@@ -427,6 +427,7 @@ public sealed partial class Session : IDisposable
                                  channels ?? Array.Empty<ChannelInfo>(), sh.Reserved);
         if (TrySampleToHostTime(sh.SourceId, sh.Reserved, h.SampleIndex, out var sampleTime))
             Volatile.Write(ref _estimatedLagMs, (DateTimeOffset.UtcNow - sampleTime).TotalMilliseconds);
+        Volatile.Write(ref _nextSample[sh.SourceId], (long)(h.SampleIndex + sh.NumSamples));
         (raw ? RawSubject : FilteredSubject).OnNext(block);
     }
 

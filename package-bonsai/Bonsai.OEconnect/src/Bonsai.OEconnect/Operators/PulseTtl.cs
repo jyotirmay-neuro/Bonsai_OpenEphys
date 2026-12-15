@@ -1,4 +1,6 @@
 using System;
+using System.Xml;
+using System.Xml.Serialization;
 using System.ComponentModel;
 using System.Reactive.Linq;
 using Bonsai;
@@ -9,34 +11,37 @@ namespace Bonsai.OEconnect.Operators;
 
 [Combinator]
 [Description(
-    "Drives a TTL line high, then automatically returns it low after " +
-    "WidthMicroseconds. Sent as a single PULSE_TTL command; the plugin asserts " +
-    "the edge on its next acquisition callback and schedules the falling edge by " +
-    "FPGA sample index, so pulse width is sample-accurate rather than " +
-    "wall-clock-accurate. Width is rounded up to at least one sample. Both edges go " +
-    "on OpenEphys' event bus and are captured by any Record Node. To drive a " +
-    "PHYSICAL line, place an output plugin (Acq Board Output, Arduino Output, Pulse " +
-    "Pal) downstream of OEconnect - or enable \"Direct board trigger\" in the plugin " +
-    "editor to have the acquisition board fire the pulse itself.")]
+    "Sends one TTL pulse (line high, then low after WidthMicroseconds) each time an input " +
+    "arrives, and passes the input on once Open Ephys confirms. Timing is exact to the " +
+    "sample. Both edges are Open Ephys events, saved by any Record Node after BonLink. " +
+    "For a real electrical pulse add an output plugin after BonLink (Acq Board Output, " +
+    "Arduino Output, Pulse Pal) or turn on \"Board trigger\" in BonLink.")]
 [WorkflowElementCategory(ElementCategory.Sink)]
 public class PulseTtl
 {
-    [Description(
-        "Which OE session to command. Empty = auto-discovery (newest live " +
-        "plugin). Otherwise \"shm://...\" or \"tcp://host:5557|tcp://host:5558\".")]
+    [Category("Connection"), Description(CommonText.Endpoint)]
     public string Endpoint { get; set; } = string.Empty;
 
-    [Description("Zero-based TTL output line on the board (Rhythm FPGA exposes 8).")]
+    [Category("Pulse"), Description("TTL line number, starting at 0 (the acquisition board has lines 0-7).")]
     public byte Line { get; set; }
 
+    [Category("Pulse")]
     [Description(
-        "Pulse width in microseconds. Converted to a whole number of FPGA " +
-        "samples (at 30 kHz, one sample = ~33 us); values below one sample " +
-        "period are clamped to one sample.")]
+        "How long the line stays high, in microseconds (1000 = 1 ms, 1000000 = 1 s). " +
+        "Rounded to whole samples; at least one sample.")]
     public uint WidthMicroseconds { get; set; } = 1000;
 
-    [Description("Maximum time to wait for the command to complete.")]
+    [Category("Connection"), Description(CommonText.Timeout)]
+    [XmlIgnore]
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>XML form of <see cref="Timeout"/>; TimeSpan itself does not serialize.</summary>
+    [Browsable(false), XmlElement(nameof(Timeout))]
+    public string TimeoutXml
+    {
+        get => XmlConvert.ToString(Timeout);
+        set => Timeout = XmlConvert.ToTimeSpan(value);
+    }
 
     public IObservable<TSource> Process<TSource>(IObservable<TSource> source) =>
         CommandOperator.Send(source, Endpoint, OecCmds.PulseTtl,

@@ -33,6 +33,13 @@ public sealed class SessionStatus
     public uint   RemotePluginVersion { get; init; }
     public uint   RemoteLibVersion    { get; init; }
     public bool   ProtocolNegotiated  { get; init; }
+
+    /// <summary>One readable line: connection, acquisition state and data counts.</summary>
+    public override string ToString() =>
+        (IsConnected ? $"connected via {Transport}" : "not connected") +
+        (IsRecording ? ", recording" : IsAcquiring ? ", acquiring" : ", idle") +
+        $", {FrameCount} messages, {DropCount} dropped" +
+        (LastErrorCode != 0 ? $", last error {LastErrorCode}: {LastErrorMessage}" : "");
 }
 
 public sealed class OpenEphysConnectionException : System.Exception

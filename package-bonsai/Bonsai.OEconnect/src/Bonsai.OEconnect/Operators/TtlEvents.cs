@@ -7,12 +7,10 @@ namespace Bonsai.OEconnect.Operators;
 
 [Combinator]
 [Description(
-    "Streams TTL edges flowing through the OEconnect node on OpenEphys' event bus " +
-    "- board digital inputs and any upstream event generator. Each event carries " +
-    "the line, the edge direction, and the FPGA sample index it occurred at. " +
-    "Requires \"Stream TTL events\" enabled in the plugin editor (on by default). " +
-    "Note: edges that OEconnect itself issues via SetTtl/PulseTtl are published " +
-    "downstream and recorded, but are not echoed back through this node.")]
+    "Digital (TTL) edges seen by Open Ephys before BonLink - e.g. the acquisition board's " +
+    "digital inputs - with line, rising/falling and sample number. Needs \"Send TTL events\" " +
+    "on in BonLink. Pulses that Bonsai itself sends (SetTtl, PulseTtl) are recorded by " +
+    "Open Ephys but do not come back through this node.")]
 [WorkflowElementCategory(ElementCategory.Source)]
 public class TtlEvents : SessionSource<TtlEvent>
 {

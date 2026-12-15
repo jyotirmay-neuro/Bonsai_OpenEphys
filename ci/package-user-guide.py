@@ -8,9 +8,10 @@ import zipfile
 DOCUMENTS = (
     "README.md", "LICENSE", "docs/install.md", "docs/configuration.md",
     "docs/status.md", "docs/oe-version-compatibility.md", "docs/build.md",
+    "docs/bonsai-nodes.md", "docs/bonlink-plugin.md", "tools/examples/README.md",
     "docs/wire-protocol-explained.md", "docs/perf/closed_loop_latency.md",
     "docs/release-notes/0.1.0.md", "examples/README.md",
-    "libshared/oeconnect/README.md", "plugin-openephys/OEconnect/README.md",
+    "libshared/oeconnect/README.md", "plugin-openephys/BonLink/README.md",
     "package-bonsai/Bonsai.OEconnect/README.md", "tests/golden/v1.0/README.md",
 )
 
@@ -18,7 +19,8 @@ DOCUMENTS = (
 def package_guide(source, output):
     source = Path(source).resolve()
     paths = {source / name for name in DOCUMENTS}
-    for pattern in ("examples/*.bonsai", "examples/*.xml",
+    for pattern in ("examples/*.bonsai", "examples/*.xml", "examples/images/*.png",
+                    "docs/images/*.png",
                     "libshared/oeconnect/include/oeconnect/*.h",
                     "tests/golden/v1.0/*.bin"):
         paths.update(source.glob(pattern))

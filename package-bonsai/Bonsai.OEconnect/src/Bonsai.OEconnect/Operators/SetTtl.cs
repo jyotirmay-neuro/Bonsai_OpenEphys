@@ -1,4 +1,6 @@
 using System;
+using System.Xml;
+using System.Xml.Serialization;
 using System.ComponentModel;
 using System.Reactive.Linq;
 using Bonsai;
@@ -9,31 +11,33 @@ namespace Bonsai.OEconnect.Operators;
 
 [Combinator]
 [Description(
-    "Latches a TTL output line high or low on the acquisition board, via the " +
-    "OEconnect plugin (Bonsai never talks to board firmware directly). The line " +
-    "stays in that state until you change it - use PulseTtl for a timed pulse. " +
-    "Fire-and-forget: the command is queued and applied at the plugin's next " +
-    "acquisition callback (~1 ms at 30 kHz), and this node does not wait for the " +
-    "acknowledgement. The plugin publishes the edge on OpenEphys' event bus, so it " +
-    "is captured by any Record Node. To drive a PHYSICAL line, place an output " +
-    "plugin (Acq Board Output, Arduino Output, Pulse Pal) downstream of OEconnect " +
-    "in the OE signal chain and point it at this line.")]
+    "Sets a TTL line high or low each time an input arrives; the line stays there until " +
+    "changed (use PulseTtl for a timed pulse). The edge is an Open Ephys event, saved by " +
+    "any Record Node after BonLink. For a real electrical signal add an output plugin " +
+    "after BonLink (Acq Board Output, Arduino Output, Pulse Pal).")]
 [WorkflowElementCategory(ElementCategory.Sink)]
 public class SetTtl
 {
-    [Description(
-        "Which OE session to command. Empty = auto-discovery (newest live " +
-        "plugin). Otherwise \"shm://...\" or \"tcp://host:5557|tcp://host:5558\".")]
+    [Category("Connection"), Description(CommonText.Endpoint)]
     public string Endpoint { get; set; } = string.Empty;
 
-    [Description("Zero-based TTL output line on the board (Rhythm FPGA exposes 8).")]
+    [Category("TTL"), Description("TTL line number, starting at 0 (the acquisition board has lines 0-7).")]
     public byte Line { get; set; }
 
-    [Description("Level to drive: 1 = high (rising edge), 0 = low (falling edge).")]
+    [Category("TTL"), Description("1 = set the line high, 0 = set it low.")]
     public byte Edge { get; set; }
 
-    [Description("Maximum time to wait for the command to complete.")]
+    [Category("Connection"), Description(CommonText.Timeout)]
+    [XmlIgnore]
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>XML form of <see cref="Timeout"/>; TimeSpan itself does not serialize.</summary>
+    [Browsable(false), XmlElement(nameof(Timeout))]
+    public string TimeoutXml
+    {
+        get => XmlConvert.ToString(Timeout);
+        set => Timeout = XmlConvert.ToTimeSpan(value);
+    }
 
     public IObservable<TSource> Process<TSource>(IObservable<TSource> source) =>
         CommandOperator.Send(source, Endpoint, OecCmds.SetTtl,

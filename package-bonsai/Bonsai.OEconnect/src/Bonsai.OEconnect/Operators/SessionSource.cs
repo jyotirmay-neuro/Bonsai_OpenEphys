@@ -7,14 +7,8 @@ namespace Bonsai.OEconnect.Operators;
 
 public abstract class SessionSource<T>
 {
-    [Description(
-        "Which OpenEphys session to attach to. Leave EMPTY for auto-discovery: " +
-        "Bonsai scans %TEMP%\\oeconnect\\sessions for the newest live plugin and " +
-        "verifies its heartbeat. Otherwise give an explicit endpoint - " +
-        "\"shm://<region from session sidecar>\" for local shared memory or " +
-        "\"tcp://host:5557|tcp://host:5558\" for ZMQ " +
-        "(data|command sockets, works across machines). All nodes sharing an " +
-        "endpoint share one underlying connection.")]
+    [Category("Connection")]
+    [Description(CommonText.Endpoint)]
     public string Endpoint { get; set; } = string.Empty;
 
     protected IObservable<T> Subscribe(Func<Session, IObservable<T>> selector)
