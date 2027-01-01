@@ -199,7 +199,7 @@ jobs:
         run: bash ci/promote-api.sh
       - name: Pack
         run: dotnet pack package-bonsai/Bonsai.OEconnect/src/Bonsai.OEconnect/Bonsai.OEconnect.csproj -c Release -p:RequireAllNativeRuntimes=true -o package-bonsai/nupkg
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
       - name: Verify all six packaged native runtimes
